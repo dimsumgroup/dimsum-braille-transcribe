@@ -755,12 +755,12 @@ export function PrintPreviewModal({
 
   return (
     <AccessibleModal
-      title={`列印預覽與點字機壓印（共 ${pages.length} 頁，${doc.layout.width} 格 × ${doc.layout.height} 行）`}
+      title={`列印預覽與點字列印（共 ${pages.length} 頁，${doc.layout.width} 格 × ${doc.layout.height} 行）`}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn" onClick={onExportBrf}>
-            匯出 .brf 點字壓印檔
+            匯出格式化點字 (.brf)
           </button>
           <button type="button" className="btn" onClick={() => window.print()}>
             系統一般列印
@@ -832,7 +832,7 @@ export function PrintPreviewModal({
       {desktop ? (
         <div className="card-box">
           <div className="field">
-            <label htmlFor="embosser-select">選擇點字打印機（Embosser RAW 直印）</label>
+            <label htmlFor="embosser-select">選擇點字打印機（RAW 直印）</label>
             <select
               id="embosser-select"
               value={selectedPrinter}
@@ -847,13 +847,13 @@ export function PrintPreviewModal({
             </select>
           </div>
           <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-            支援 Index Basic-D、Juliet Pro、Braillo 等 RAW 點字壓印機；亦可按下方「匯出 .brf」交給 Index BrailleApp 或 Duxbury 列印。
+            支援 Index Basic-D、Juliet Pro、Braillo 等 RAW 點字打印機；亦可按下方「匯出格式化點字 (.brf)」交給 Index BrailleApp 或 Duxbury 列印。
           </span>
         </div>
       ) : (
         <div className="card-box">
           <span style={{ fontSize: 13 }}>
-            網頁版請按「匯出 .brf 點字壓印檔」交給 Index BrailleApp / Duxbury 列印；如需直接傳送 RAW 至 USB／網絡點字打印機，請使用 Windows / macOS 桌面版。
+            網頁版請按「匯出格式化點字 (.brf)」交給 Index BrailleApp / Duxbury 列印；如需直接傳送 RAW 至 USB／網絡點字打印機，請使用 Windows / macOS 桌面版。
           </span>
         </div>
       )}
@@ -1105,7 +1105,8 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
         [`${alt}+3`, '電腦點字模式 (6 點)'],
         [mac ? 'Cmd+Shift+3' : 'Ctrl+Alt+3', '電腦點字模式 (8 點)'],
         [`${alt}+0`, '切換半形 / 全形英數轉換'],
-        [`${alt}+6`, '開關 Perkins 六鍵並擊輸入（F=1 D=2 S=3 J=4 K=5 L=6 Space=空方）'],
+        [`${alt}+6`, '開關 Perkins 六鍵並擊輸入（F=1 D=2 S=3 J=4 K=5 L=6 Space=空格）'],
+        ...(!mac ? [['Alt / F10 / Alt+F', '開啟系統原生功能表列（檔案／編輯／翻譯／格式／工具與檢視／說明）'] as [string, string]] : []),
       ],
     },
     {
@@ -1121,9 +1122,9 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
     {
       title: '排版與檔案操作',
       rows: [
-        [`${mod}+N / O / S`, '開新檔案 / 開啟舊檔 (.bxb/.brt/.brf/.txt/.docx/.rtf) / 儲存 .bxb'],
+        [`${mod}+N / O / S`, '開新檔案 / 開啟舊檔 (.bxb/.brt/.brf/.brl/.txt/.docx/.rtf) / 儲存 .bxb'],
         [`${mod}+Shift+S`, '另存新 .bxb 專案檔'],
-        [`${mod}+P`, '列印預覽 / 點字打印機 RAW 直印 / 匯出 .brf'],
+        [`${mod}+P`, '列印預覽 / 點字打印機 RAW 直印 / 匯出格式化點字 (.brf)'],
         [`${mod}+L / E / R`, '段落靠左 / 置中 / 靠右對齊'],
         ['F8 / Shift+F8', '增加 / 減少首行縮排'],
         ['F7 / Shift+F7', '增加 / 減少段點（懸掛）縮排'],
@@ -1148,14 +1149,14 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
       title: '1. 快速上手與雙視窗同步',
       items: [
         '點心點譯工具設有「點字編輯區」與「文字編輯區」，兩者即時雙向同步：在文字區輸入繁體中文、廣東話口語或英文會立即轉譯成點字；在點字區輸入點字亦會即時反譯回文字。',
-        '按 F6（或 Ctrl+Tab）即可在兩個編輯區之間快速切換焦點。點字編輯區預設輸出標準 Unicode 六點點字（U+2800–U+28FF），接上點字顯示器即可直接摸讀，亦可於工具列切換為 NABCC ASCII 檢視。',
+        '按 F6（或 Ctrl+Tab）即可在兩個編輯區之間快速切換焦點；在 Windows 可按 Alt、F10 或 Alt+F / E / T / O / V / H 直接叫出傳統系統選單列。點字編輯區預設輸出標準 Unicode 六點點字（U+2800–U+28FF），接上點字顯示器即可直接摸讀，亦可於工具列切換為 NABCC ASCII 檢視。',
       ],
     },
     {
-      title: '2. 粵語點字特色與零聲母單格字空方規則',
+      title: '2. 粵語點字特色與零聲母單格字空格規則',
       items: [
         '內建 Dimsum Group 團隊反覆校對的 23.5 萬詞香港粵語點字字庫，自動分辨多音詞（如「銀行／行動／行街」、「音樂／快樂」、「方便／便宜」），並支援最新官方 liblouis 英文點字（UEB / US 1 級與 2 級、Comp6、Comp8）。',
-        '凡屬零聲母第一／七聲的單格中文字（例如「安 ⠝」、「屋 ⠟」、「伊 ⠊」、「於 ⠹」等），點字輸出與壓印排版均會自動於該字後方保留一個空方（⠀），方便摸讀分辨；40 格自動換行時亦絕不會將任何中文字拆斷至兩行。',
+        '凡屬零聲母第一／七聲的單格中文字（例如「安 ⠝」、「屋 ⠟」、「伊 ⠊」、「於 ⠹」等），點字輸出與列印排版均會自動於該字後方保留一個空格（⠀），方便摸讀分辨；40 格自動換行時亦絕不會將任何中文字拆斷至兩行。',
       ],
     },
     {
@@ -1168,25 +1169,25 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
     {
       title: '4. Perkins 六鍵點字輸入模式',
       items: [
-        `按 ${alt}+6（或按工具列「Perkins 六鍵」按鈕）即可於一般電腦鍵盤使用六鍵並擊打點字：左手 F=1、D=2、S=3；右手 J=4、K=5、L=6；Space（空白鍵）= 輸入空方。`,
+        `按 ${alt}+6（或按工具列「Perkins 六鍵」按鈕）即可於一般電腦鍵盤使用六鍵並擊打點字：左手 F=1、D=2、S=3；右手 J=4、K=5、L=6；Space（空白鍵）= 輸入空格。`,
         '請先按 F6 將焦點移至「點字編輯區」，同時按下所需點位再放開即可輸入一格點字，同時即時反譯成中文或英文。',
       ],
     },
     {
       title: '5. 專案檔 .bxb、舊版亮點 .brt 與多格式匯入匯出',
       items: [
-        '支援開啟 .bxb（本工具專案檔）、舊版亮點 .brt、Word (.docx)、.rtf、點字壓印檔 (.brf / .brl) 及純文字 (.txt，自動偵測 UTF-8 / UTF-16 / Big5-HKSCS)。',
+        '支援開啟 .bxb（本工具專案檔）、舊版亮點 .brt、Word (.docx)、.rtf、格式化點字 (.brf)、Unicode 點字 (.brl) 及純文字 (.txt，自動偵測 UTF-8 / UTF-16 / Big5-HKSCS)。',
         '為保護舊檔，開啟舊版亮點 .brt 檔後，按儲存一律會另存為新版 .bxb 專案檔，不會覆蓋或損壞原有 .brt 檔案。',
-        '透過「檔案(F)」選單亦可隨時匯出 .brf 點字壓印檔、Unicode 點字 .txt 或明眼純文字 .txt。',
+        '透過「檔案(F)」選單亦可隨時匯出格式化點字 (.brf)、Unicode 點字 (.brl) 或明眼純文字 (.txt)。',
       ],
     },
     {
-      title: '6. 點字排版、預覽與點字機壓印',
+      title: '6. 點字排版、預覽與點字列印',
       items: [
         `於「格式(O) → 點字頁面與排版設定…」可設定每行格數（預設 40 格）、每頁行數（預設 26 行）、首行縮排、段點縮排與頁首頁碼（$page）。`,
         desktop
-          ? `按 ${mod}+P 開啟「列印預覽與點字機壓印」，支援逐頁預覽 Unicode／ASCII／雙視對照，並可直接以 RAW 模式直印至 Windows / macOS 點字打印機（如 Index、Juliet、Braillo），或匯出 .brf 交由 Index BrailleApp / Duxbury 列印。`
-          : `按 ${mod}+P 可逐頁預覽並匯出 .brf 壓印檔交由 Index BrailleApp / Duxbury 列印；如需透過 USB／網絡直接 RAW 傳送至點字打印機，建議下載 Windows / macOS 桌面版。`,
+          ? `按 ${mod}+P 開啟「列印預覽與點字列印」，支援逐頁預覽 Unicode／ASCII／雙視對照，並可直接以 RAW 模式直印至 Windows / macOS 點字打印機（如 Index、Juliet、Braillo），或匯出格式化點字 (.brf) 交由 Index BrailleApp / Duxbury 列印。`
+          : `按 ${mod}+P 可逐頁預覽並匯出格式化點字 (.brf) 交由 Index BrailleApp / Duxbury 列印；如需透過 USB／網絡直接 RAW 傳送至點字打印機，建議下載 Windows / macOS 桌面版。`,
       ],
     },
     {

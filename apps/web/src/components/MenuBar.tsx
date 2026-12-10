@@ -42,10 +42,19 @@ export function MenuBar({ groups, disabled = false, onAnnounce, onReturnFocus }:
     return () => document.removeEventListener('mousedown', onDocMouseDown);
   }, []);
 
-  // Global keyboard access: Alt+F/E/T/O/V/H mnemonics and F10 to focus menubar (for Web / NVDA / JAWS)
+  // Global keyboard access: bare Alt tap, Alt+F/E/T/O/V/H mnemonics, and F10 to open menubar (Web / NVDA / JAWS)
   useEffect(() => {
     if (disabled) return;
+    let altTapCandidate = false;
+
     const onWindowKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat) {
+        altTapCandidate = true;
+        return;
+      }
+      // Any other key pressed while Alt is held cancels bare-Alt tap
+      altTapCandidate = false;
+
       if (e.key === 'F10' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
         e.preventDefault();
         setOpenMenuIndex(0);
@@ -57,10 +66,16 @@ export function MenuBar({ groups, disabled = false, onAnnounce, onReturnFocus }:
 
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         const k = e.key.toLowerCase();
+        const codeLetter = e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : '';
         const matchIdx = groups.findIndex((g) => {
-          if (g.accessKey && g.accessKey.toLowerCase() === k) return true;
+          if (g.accessKey) {
+            const ak = g.accessKey.toLowerCase();
+            if (ak === k || ak === codeLetter) return true;
+          }
           const m = g.label.match(/\(([A-Za-z])\)/);
-          return m ? m[1]!.toLowerCase() === k : false;
+          if (!m) return false;
+          const letter = m[1]!.toLowerCase();
+          return letter === k || letter === codeLetter;
         });
         if (matchIdx >= 0) {
           e.preventDefault();
@@ -70,9 +85,37 @@ export function MenuBar({ groups, disabled = false, onAnnounce, onReturnFocus }:
       }
     };
 
+    const onWindowKeyUp = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Alt' && altTapCandidate) {
+        altTapCandidate = false;
+        e.preventDefault();
+        setOpenMenuIndex((prev) => {
+          if (prev !== null) {
+            onAnnounce?.('已關閉功能表');
+            onReturnFocus?.();
+            return null;
+          }
+          if (groups[0]) {
+            onAnnounce?.(`已開啟${groups[0].label}功能表`);
+          }
+          return 0;
+        });
+      }
+    };
+
+    const onWindowBlur = () => {
+      altTapCandidate = false;
+    };
+
     window.addEventListener('keydown', onWindowKeyDown);
-    return () => window.removeEventListener('keydown', onWindowKeyDown);
-  }, [disabled, groups, onAnnounce]);
+    window.addEventListener('keyup', onWindowKeyUp);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('keydown', onWindowKeyDown);
+      window.removeEventListener('keyup', onWindowKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, [disabled, groups, onAnnounce, onReturnFocus]);
 
   useEffect(() => {
     if (openMenuIndex !== null) {

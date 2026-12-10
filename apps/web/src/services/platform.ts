@@ -33,7 +33,7 @@ export interface DesktopAppUpdateInfo {
   notes?: string;
 }
 
-export const APP_VERSION = '0.1.1';
+export const APP_VERSION = '0.1.2';
 
 /** Official Dimsum Group website (hub for Dimsum Braille IME, Dimsum Braille Translator, etc.). */
 export const OFFICIAL_WEBSITE_URL = 'https://www.dimsumbrl.work/';
@@ -59,6 +59,16 @@ export function openExternalUrl(url: string): void {
     return;
   }
   window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+/** Activate the native Windows OS Menu Bar via Win32 WM_SYSCOMMAND SC_KEYMENU (Alt, F10, Alt+F/E/T/O/V/H). */
+export async function openDesktopNativeMenu(mnemonic?: string): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    await tauriInvoke<void>('open_native_menu', { mnemonic: mnemonic ?? null });
+  } catch {
+    // non-fatal on platforms without native Win32 menu trigger
+  }
 }
 
 export function isMacPlatform(): boolean {

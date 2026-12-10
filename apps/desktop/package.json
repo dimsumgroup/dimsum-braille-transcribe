@@ -1,6 +1,6 @@
 {
   "name": "@dimsum/desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "點心點譯工具（Dimsum Braille Translator）Windows / macOS Tauri v2 桌面應用程式",
   "scripts": {

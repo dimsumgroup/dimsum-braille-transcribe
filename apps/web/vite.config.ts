@@ -5,14 +5,17 @@ import { VitePWA } from 'vite-plugin-pwa';
 // Support GitHub Pages subpath deployment (`VITE_BASE_PATH=/dimsum-braille-translator/`)
 // while keeping `./` relative paths for Tauri desktop bundles and local dev.
 const base = process.env.VITE_BASE_PATH || './';
+const isDesktopBuild = Boolean(process.env.TAURI_ENV_PLATFORM || process.env.DISABLE_PWA === '1');
 
 export default defineConfig({
   base,
   plugins: [
     react(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['tables-manifest.json', 'liblouis/liblouis.wasm', 'liblouis/liblouis.mjs'],
+    ...(!isDesktopBuild
+      ? [
+          VitePWA({
+            registerType: 'autoUpdate',
+            includeAssets: ['tables-manifest.json', 'liblouis/liblouis.wasm', 'liblouis/liblouis.mjs'],
       manifest: {
         name: '點心點譯工具 — 粵語及英文雙向點字轉譯編輯器',
         short_name: '點心點譯',
@@ -45,7 +48,9 @@ export default defineConfig({
           },
         ],
       },
-    }),
+          }),
+        ]
+      : []),
   ],
   server: {
     port: 5173,

@@ -17,9 +17,9 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
-            args: '--target universal-apple-darwin'
+            args: '--bundles dmg,app --target universal-apple-darwin'
           - platform: windows-latest
-            args: ''
+            args: '--bundles msi'
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -55,7 +55,7 @@ jobs:
 
             由 **[Dimsum Group](https://www.dimsumbrl.work/)** 開發與維護。
 
-            - **Windows**：下載 `.exe`（NSIS 安裝程式）或 `.msi` 安裝檔
+            - **Windows**：下載 `.msi` 安裝檔（統一安裝於 `Program Files`，支援標準覆蓋升級與 `Alt+F / E / T / O / V / H` 原生選單列）
             - **macOS（Apple Silicon & Intel 通用版）**：下載 `.dmg` 映像檔
             - **線上網頁免安裝版（PWA）**：https://translate.dimsumbrl.work
             - **Dimsum Group 官方網站**：https://www.dimsumbrl.work/

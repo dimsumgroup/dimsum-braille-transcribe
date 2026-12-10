@@ -50,6 +50,7 @@ import {
   isMacPlatform,
   isTauriDesktop,
   openDesktopFileDialog,
+  openDesktopNativeMenu,
   openExternalUrl,
   saveBytesFile,
   takeDesktopStartupFile,
@@ -609,23 +610,23 @@ export function App() {
       bytes,
       `${baseTitle}.brf`,
       'text/plain;charset=ascii',
-      '點字壓印檔 (.brf)',
+      '格式化點字 (.brf)',
       ['brf'],
     );
-    if (res.saved) announce(`已匯出點字壓印檔 ${baseTitle}.brf`);
+    if (res.saved) announce(`已匯出格式化點字 ${baseTitle}.brf`);
   }, [doc, announce]);
 
   const handleExportUnicodeBrailleTxt = useCallback(async () => {
-    const bytes = exportUnicodeBrailleText(doc, true);
+    const bytes = exportUnicodeBrailleText(doc, false);
     const baseTitle = (doc.metadata.title || '未命名文件').replace(/\.[^.]+$/, '');
     const res = await saveBytesFile(
       bytes,
-      `${baseTitle}-點字.txt`,
+      `${baseTitle}.brl`,
       'text/plain;charset=utf-8',
-      'Unicode 點字文字檔 (.txt)',
-      ['txt'],
+      'Unicode 點字 (.brl)',
+      ['brl'],
     );
-    if (res.saved) announce(`已匯出 Unicode 點字檔 ${baseTitle}-點字.txt`);
+    if (res.saved) announce(`已匯出 Unicode 點字 ${baseTitle}.brl`);
   }, [doc, announce]);
 
   const handleExportPlainTxt = useCallback(async () => {
@@ -773,6 +774,62 @@ export function App() {
       }
     });
   }, [engineReady]);
+
+  // Windows Desktop: forward bare Alt tap, F10, and Alt+F/E/T/O/V/H from WebView2 to the real Win32 OS menu bar
+  useEffect(() => {
+    if (!desktop || mac || activeDialog !== null) return;
+    let altTapCandidate = false;
+    const WIN_MENU_MNEMONICS = new Set(['f', 'e', 't', 'o', 'v', 'h']);
+
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat) {
+        altTapCandidate = true;
+        return;
+      }
+      altTapCandidate = false;
+
+      if (e.key === 'F10' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        void openDesktopNativeMenu();
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        const keyLower = e.key.toLowerCase();
+        const codeLetter = e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : '';
+        const matched = WIN_MENU_MNEMONICS.has(keyLower)
+          ? keyLower
+          : WIN_MENU_MNEMONICS.has(codeLetter)
+            ? codeLetter
+            : null;
+        if (matched) {
+          e.preventDefault();
+          void openDesktopNativeMenu(matched.toUpperCase());
+        }
+      }
+    };
+
+    const onKeyUp = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Alt' && altTapCandidate) {
+        altTapCandidate = false;
+        e.preventDefault();
+        void openDesktopNativeMenu();
+      }
+    };
+
+    const onBlur = () => {
+      altTapCandidate = false;
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [desktop, mac, activeDialog]);
 
   // --- Global BRITE-compatible Keyboard Shortcut Layer ---
   useEffect(() => {
@@ -1054,13 +1111,13 @@ export function App() {
             onSelect: () => void handleSaveBxb(true),
           },
           { id: 'sep2', label: '', separator: true },
-          { id: 'exp-brf', label: '匯出點字機壓印檔 (.brf)…', onSelect: () => void handleExportBrf() },
+          { id: 'exp-brf', label: '匯出格式化點字 (.brf)…', onSelect: () => void handleExportBrf() },
           {
             id: 'exp-ubrl',
-            label: '匯出 Unicode 點字文字檔 (.txt)…',
+            label: '匯出 Unicode 點字 (.brl)…',
             onSelect: () => void handleExportUnicodeBrailleTxt(),
           },
-          { id: 'exp-txt', label: '匯出一般純文字檔 (.txt)…', onSelect: () => void handleExportPlainTxt() },
+          { id: 'exp-txt', label: '匯出一般純文字 (.txt)…', onSelect: () => void handleExportPlainTxt() },
           { id: 'sep3', label: '', separator: true },
           {
             id: 'print',
@@ -1807,7 +1864,7 @@ export function App() {
             </span>
             {activePhrase && (
               <span>
-                已選：「{activePhrase.text || '（空方）'}」→{' '}
+                已選：「{activePhrase.text || '（空格）'}」→{' '}
                 <code style={{ fontFamily: 'var(--font-mono)' }}>
                   {unicodeBrailleToAscii(activePhrase.braille, false)}
                 </code>

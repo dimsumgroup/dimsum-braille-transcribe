@@ -110,6 +110,18 @@ describe('File Codecs (.bxb, .brt, .brf, .txt, .docx, .rtf), Zero-Split Formatte
     expect(allAscii).toContain('T6AS_');
   });
 
+  it('exports and re-imports Unicode Braille .brl cleanly (with optional UTF-8 BOM)', () => {
+    const doc = createEmptyDocument('BRL測試');
+    doc.paragraphs = [
+      { id: 'p1', align: 'left', phrases: translateCantoneseSegment('元朗安寧路', dict) },
+    ];
+    const brlText = doc.paragraphs[0]!.phrases.map((ph) => ph.braille).join('');
+    const brlBytes = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode(brlText)]);
+    const imported = importBrf(brlBytes, 'street.brl', 'C');
+    expect(imported.metadata.title).toBe('street');
+    expect(imported.paragraphs[0]!.phrases[0]!.braille).toBe(brlText);
+  });
+
   it('imports .docx preserving Traditional Chinese, alignment, and page breaks', () => {
     const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">

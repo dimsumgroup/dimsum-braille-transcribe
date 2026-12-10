@@ -33,7 +33,7 @@ export function importBrf(
   filename = '匯入的點字檔',
   mode: BrailleMode = 'C',
 ): BxbDocument {
-  const raw = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  const raw = new TextDecoder('utf-8', { fatal: false }).decode(bytes).replace(/^\uFEFF/, '');
   const pages = raw.split('\x0c');
   const paragraphs: Paragraph[] = [];
 

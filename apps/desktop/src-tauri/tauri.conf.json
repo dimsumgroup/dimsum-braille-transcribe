@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Dimsum Braille Translator - 點心點譯工具",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "identifier": "org.dimsumgroup.braille-translator",
   "build": {
     "beforeDevCommand": "pnpm --filter @dimsum/web dev",
@@ -34,7 +34,7 @@
     "copyright": "Copyright (c) 2026 Dimsum Group. MIT License (liblouis LGPL-2.1+).",
     "category": "Utility",
     "shortDescription": "點心粵語及英文雙向點字轉譯編輯工具",
-    "longDescription": "開源跨平台粵語及英文雙向點字轉譯編輯工具，支援點心粵語字庫、官方 liblouis 英文點字表、Perkins 六鍵輸入、.bxb 專案檔與亮點 .brt 匯入，以及點字壓印機 RAW 直印。",
+    "longDescription": "開源跨平台粵語及英文雙向點字轉譯編輯工具，支援點心粵語字庫、官方 liblouis 英文點字表、Perkins 六鍵輸入、.bxb 專案檔與亮點 .brt 匯入，以及點字打印機 RAW 直印。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -58,9 +58,16 @@
         "role": "Viewer"
       },
       {
-        "ext": ["brf", "brl"],
-        "name": "點字壓印檔 (BRF)",
-        "description": "Braille Ready Format 點字壓印檔",
+        "ext": ["brf"],
+        "name": "格式化點字檔 (BRF)",
+        "description": "Braille Ready Format 格式化點字檔",
+        "mimeType": "text/plain",
+        "role": "Editor"
+      },
+      {
+        "ext": ["brl"],
+        "name": "Unicode 點字檔 (BRL)",
+        "description": "Unicode 點字檔案 (.brl)",
         "mimeType": "text/plain",
         "role": "Editor"
       }

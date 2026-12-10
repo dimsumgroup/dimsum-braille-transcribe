@@ -61,14 +61,14 @@ pub fn build_native_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R
             Some("CmdOrCtrl+Shift+S"),
         )?)
         .separator()
-        .item(&m(app, "file:export-brf", "匯出 .brf 點字壓印檔…", None)?)
-        .item(&m(app, "file:export-unicode", "匯出 Unicode 點字 .txt…", None)?)
-        .item(&m(app, "file:export-txt", "匯出純文字 .txt…", None)?)
+        .item(&m(app, "file:export-brf", "匯出格式化點字 (.brf)…", None)?)
+        .item(&m(app, "file:export-unicode", "匯出 Unicode 點字 (.brl)…", None)?)
+        .item(&m(app, "file:export-txt", "匯出純文字 (.txt)…", None)?)
         .separator()
         .item(&m(
             app,
             "file:print",
-            "列印預覽與點字機壓印 (RAW / .brf)…",
+            "列印預覽與點字列印 (RAW / .brf)…",
             Some("CmdOrCtrl+P"),
         )?)
         .separator()
@@ -205,5 +205,45 @@ pub fn dispatch_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
             menu_id
         );
         let _ = win.eval(&js);
+    }
+}
+
+/// Programmatically activate the native Windows OS menu bar (e.g. `Alt+F`, `Alt+E`, `F10`)
+/// when WebView2 intercepts `WM_SYSKEYDOWN` while keyboard focus is inside an editor.
+pub fn open_native_menu<R: Runtime>(
+    app: &AppHandle<R>,
+    mnemonic: Option<char>,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::ffi::c_void;
+
+        const WM_SYSCOMMAND: u32 = 0x0112;
+        const SC_KEYMENU: usize = 0xF100;
+
+        #[link(name = "user32")]
+        extern "system" {
+            fn PostMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> i32;
+        }
+
+        let win = app
+            .get_webview_window("main")
+            .ok_or_else(|| "找不到主視窗".to_string())?;
+        let hwnd = win
+            .hwnd()
+            .map_err(|e| format!("無法取得 Windows 視窗句柄：{}", e))?;
+        let lparam: isize = match mnemonic {
+            Some(c) if c.is_ascii_alphabetic() => c.to_ascii_uppercase() as isize,
+            _ => 0,
+        };
+        unsafe {
+            PostMessageW(hwnd.0 as *mut c_void, WM_SYSCOMMAND, SC_KEYMENU, lparam);
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, mnemonic);
+        Ok(())
     }
 }

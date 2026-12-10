@@ -17,19 +17,19 @@
 
 - **精準粵語雙向點字引擎（點心字庫）**
   - 收錄 **235,172 條**經點心團隊校對的香港粵語點字單字與詞組（完整清除舊版 `#` 快捷碼、PUA 造字區殘留與簡體字）。
-  - 嚴格遵循香港粵語點字摸讀規範：**零聲母第一／七聲單格字**（如「安 `⠝`」、「屋 `⠟`」、「伊 `⠊`」、「於 `⠹`」等 312 字）在點字輸出與壓印排版中自動保留一個尾隨空方（`⠀`），同時於內部保留逐字對齊資訊，自動換行絕不拆斷單一中文字。
+  - 嚴格遵循香港粵語點字摸讀規範：**零聲母第一／七聲單格字**（如「安 `⠝`」、「屋 `⠟`」、「伊 `⠊`」、「於 `⠹`」等 312 字）在點字輸出與列印排版中自動保留一個尾隨空格（`⠀`），同時於內部保留逐字對齊資訊，自動換行絕不拆斷單一中文字。
   - 內建多音詞、專有名詞修正與**個人／文件自訂詞庫**（最高優先級，獨立儲存，永不被字表更新覆蓋）。
 - **最新官方英文與電腦點字引擎（liblouis v3.40.0 WASM）**
   - 完整引入官方 `liblouis v3.40.0` 及全部相依表檔，支援 **UEB Grade 1 / Grade 2**、**US English Grade 1 / Grade 2**、**6 點電腦點字（Comp6）**與**8 點電腦點字（Comp8）**雙向轉譯。
 - **雙視窗即時同步 ＋ Perkins 六鍵點字輸入**
   - **文字編輯區**與**點字編輯區**（預設輸出標準 **Unicode 點字 `U+2800–U+28FF`**，點字顯示器直接精準摸讀，亦可切換 NABCC ASCII 檢視）雙向即時同步。
-  - 內建 **Perkins 六鍵點字輸入模式**（`Alt+6` 開關：`F / D / S` 對應 1/2/3 點，`J / K / L` 對應 4/5/6 點，`Space` 空方），在無點字鍵盤的一般筆電上也能高速輸入 6 點點字。
+  - 內建 **Perkins 六鍵點字輸入模式**（`Alt+6` 開關：`F / D / S` 對應 1/2/3 點，`J / K / L` 對應 4/5/6 點，`Space` 空格），在無點字鍵盤的一般筆電上也能高速輸入 6 點點字。
 - **專屬 `.bxb` 專案檔 ＋ 向下相容舊版亮點 `.brt`**
   - 支援直接開啟並無損匯入舊版亮點 **`.brt`** 專案檔（自動處理 BRITE 雙 ASCII 編碼差異、頁首 `$page` 與段落縮排），但**儲存時一律儲存為新版 `.bxb` 專案檔**，不覆蓋舊檔。
-  - 同時支援匯入 **`.docx`（Word）**、**`.rtf`**、**`.brf` / `.brl`**、**`.txt`（UTF-8 / UTF-16 / Big5-HKSCS）**，以及匯出 **`.brf` 點字壓印檔**、**Unicode 點字 `.txt`** 與**純文字 `.txt`**。
-- **雙重列印方式（Embosser RAW 直印 ＋ `.brf` 匯出）**
+  - 同時支援匯入 **`.docx`（Word）**、**`.rtf`**、**`.brf`（格式化點字）**、**`.brl`（Unicode 點字）**、**`.txt`（UTF-8 / UTF-16 / Big5-HKSCS）**，以及匯出 **格式化點字 `.brf`**、**Unicode 點字 `.brl`** 與**純文字 `.txt`**。
+- **雙重列印方式（點字打印機 RAW 直印 ＋ 格式化點字 `.brf` 匯出）**
   - 內建點字自動斷行分頁預覽（預設 40 格 × 26 行、首行縮排 2 格、頁首右上角頁碼，可自由自訂）。
-  - **Windows / macOS 桌面版**支援直接以 **RAW 模式**傳送 7-bit ASCII BRF 至點字打印機（Windows 使用原生 Win32 `winspool.drv`，macOS 使用 CUPS `lp -o raw`），亦支援匯出 `.brf` 交由 Index BrailleApp 或 Duxbury 列印。
+  - **Windows / macOS 桌面版**支援直接以 **RAW 模式**傳送 7-bit ASCII BRF 至點字打印機（Windows 使用原生 Win32 `winspool.drv`，macOS 使用 CUPS `lp -o raw`），亦支援匯出格式化點字 `.brf` 交由 Index BrailleApp 或 Duxbury 列印。
 - **模組化獨立更新機制（網頁自動、桌面自主）**
   - **網頁版（PWA）**：每次開啟自動檢查 `tables-manifest.json`，背景下載並經 SHA-256 校驗後自動更新最新的點心粵語字庫與官方 liblouis 英文點字表，並支援離線快取使用。
   - **桌面版（Windows / macOS）**：點心粵語字庫、官方 liblouis 英文點字表與主程式版本皆**不會強制覆蓋**，使用者可於「**字表與程式更新中心**」逐項自由選擇更新，並可隨時一鍵還原至內建出廠字表。
@@ -40,12 +40,13 @@
 
 | 功能 | Windows | macOS |
 | :--- | :--- | :--- |
+| 開啟系統原生功能表列 | `Alt` / `F10` / `Alt+F/E/T/O/V/H` | `VO+M`（頂部選單列） |
 | 切換文字編輯區 ↔ 點字編輯區 | `F6` 或 `Ctrl+Tab` | `F6` 或 `Cmd+Tab` |
 | 切換點字模式（文字/粵語/二級/一級/六點/八點） | `Alt+0` / `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4` | `Option+0` – `Option+4` |
 | 切換 Perkins 六鍵點字輸入模式 | `Alt+6` | `Option+6` |
 | 切換英文子表（UEB 2級 / UEB 1級 / US 2級） | `Ctrl+Alt+1` / `2` / `3` | `Cmd+Shift+1` / `2` / `3` |
 | 開新檔案 / 開啟檔案 / 儲存 `.bxb` / 另存 `.bxb` | `Ctrl+N` / `O` / `S` / `Ctrl+Shift+S` | `Cmd+N` / `O` / `S` / `Cmd+Shift+S` |
-| 列印預覽與點字壓印（RAW / `.brf`） | `Ctrl+P` | `Cmd+P` |
+| 列印預覽與點字列印（RAW / 格式化點字 `.brf`） | `Ctrl+P` | `Cmd+P` |
 | 段落對齊（靠左 / 置中 / 靠右） | `Ctrl+L` / `Ctrl+E` / `Ctrl+R` | `Cmd+L` / `Cmd+E` / `Cmd+R` |
 | 減少 / 增加首行縮排 | `F7` / `Shift+F7` | `F7` / `Shift+F7` |
 | 減少 / 增加段點（懸掛）縮排 | `F8` / `Shift+F8` | `F8` / `Shift+F8` |
@@ -56,7 +57,7 @@
 | 尋找 / 尋找下一個 / 取代 / 前往頁行欄 | `Ctrl+F` / `F3` / `Ctrl+H` / `Ctrl+G` | `Cmd+F` / `F3` / `Cmd+H` / `Cmd+G` |
 | 報讀目前位置 / 點字格數 / 字數 / 點字模式 | `Alt+Shift+P` / `B` / `W` / `R` | `Option+Shift+P` / `B` / `W` / `R` |
 | 切換全形轉半形 | `F4` | `F4` |
-| 快捷鍵與操作說明 | `F1` | `F1` |
+| 使用者說明文件與快捷鍵 | `F1` | `F1` |
 
 ---
 
@@ -66,7 +67,7 @@
 dimsum-braille-translator/
 ├── data/sources/                  # 點心粵語字庫原始檔與香港參考字表
 ├── scripts/
-│   ├── build_dict.py              # 粵語字庫清洗、單格字空方校驗與 Gzip 編譯管線
+│   ├── build_dict.py              # 粵語字庫清洗、單格字空格校驗與 Gzip 編譯管線
 │   ├── build_liblouis_wasm.sh     # 官方 liblouis v3.40.0 Emscripten WASM 編譯腳本
 │   ├── liblouis_wasm_bridge.c     # UCS-4 Unicode 點字雙向轉譯 C Bridge
 │   └── build_manifest.py          # 產生 SHA-256 校驗之 tables-manifest.json

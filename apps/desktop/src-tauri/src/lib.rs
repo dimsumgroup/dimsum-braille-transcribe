@@ -46,7 +46,8 @@ fn open_document_file(app: AppHandle) -> Result<Option<OpenedFilePayload>, Strin
         )
         .add_filter("點心點譯專案檔 (*.bxb)", &["bxb"])
         .add_filter("亮點舊版專案檔 (*.brt)", &["brt"])
-        .add_filter("點字壓印檔 (*.brf;*.brl)", &["brf", "brl"])
+        .add_filter("格式化點字 (*.brf)", &["brf"])
+        .add_filter("Unicode 點字 (*.brl)", &["brl"])
         .add_filter("文字與文件 (*.docx;*.rtf;*.txt)", &["docx", "rtf", "txt"])
         .blocking_pick_file();
 
@@ -209,6 +210,12 @@ fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| format!("無法開啟外部連結：{}", e))
 }
 
+#[tauri::command]
+fn open_native_menu(app: AppHandle, mnemonic: Option<String>) -> Result<(), String> {
+    let ch = mnemonic.and_then(|s| s.chars().next());
+    menu::open_native_menu(&app, ch)
+}
+
 fn find_startup_file_from_args() -> Option<PathBuf> {
     std::env::args_os()
         .skip(1)
@@ -249,6 +256,7 @@ pub fn run() {
             check_app_update,
             install_app_update,
             open_external_url,
+            open_native_menu,
         ])
         .run(tauri::generate_context!())
         .expect("啟動點心點譯工具桌面版時發生錯誤");

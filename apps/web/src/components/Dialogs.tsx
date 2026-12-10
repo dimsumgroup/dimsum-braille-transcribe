@@ -890,6 +890,7 @@ interface UpdatesModalProps {
   initialTableCheck?: TableUpdateCheckResult | null;
   initialAppUpdate?: DesktopAppUpdateInfo | null;
   onCheckTables: () => Promise<TableUpdateCheckResult>;
+  onAppUpdateChecked?: (info: DesktopAppUpdateInfo) => void;
   onApplyTableUpdate: (kind: 'cantonese' | 'english') => Promise<void>;
   onRollbackTables: () => Promise<void>;
   onClose: () => void;
@@ -901,6 +902,7 @@ export function UpdatesModal({
   initialTableCheck = null,
   initialAppUpdate = null,
   onCheckTables,
+  onAppUpdateChecked,
   onApplyTableUpdate,
   onRollbackTables,
   onClose,
@@ -924,7 +926,10 @@ export function UpdatesModal({
       const tableRes = tableSettled.status === 'fulfilled' ? tableSettled.value : null;
       const appRes = appSettled.status === 'fulfilled' ? appSettled.value : null;
       if (tableRes) setCheckResult(tableRes);
-      if (appRes) setAppUpdate(appRes);
+      if (appRes) {
+        setAppUpdate(appRes);
+        onAppUpdateChecked?.(appRes);
+      }
 
       if (!tableRes && !appRes) {
         const reason =
@@ -1155,6 +1160,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
         [`${mod}+Enter`, '於目前段落前插入／取消分頁'],
         [`${mod}+F / H / G`, '尋找 / 取代 / 跳至指定頁、行、欄'],
         ['F3 / F4', '尋找下一個 / 全部取代'],
+        [`${mod}+Shift+U`, '開啟字表與程式更新中心（亦可由 Alt+H 說明選單開啟）'],
       ],
     },
     {
@@ -1493,6 +1499,75 @@ export function UnsavedChangesModal({
         </p>
         <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-muted)' }}>
           若選擇「不儲存」，剛才所做的文字或點字修改將會遺失。按 <code>Esc</code> 可取消並返回編輯區。
+        </p>
+      </div>
+    </AccessibleModal>
+  );
+}
+
+/* ==================== 11. Desktop Startup Update Notification Dialog ==================== */
+
+interface StartupUpdateModalProps {
+  appUpdate: DesktopAppUpdateInfo | null;
+  tableCheck: TableUpdateCheckResult | null;
+  onOpenUpdates: () => void;
+  onRemindLater: () => void;
+  onSkipVersion: () => void;
+}
+
+export function StartupUpdateModal({
+  appUpdate,
+  tableCheck,
+  onOpenUpdates,
+  onRemindLater,
+  onSkipVersion,
+}: StartupUpdateModalProps) {
+  const mac = isMacPlatform();
+  const shortcutLabel = mac ? 'Cmd+Shift+U' : 'Ctrl+Shift+U';
+  const items: string[] = [];
+
+  if (appUpdate?.available && appUpdate.latestVersion) {
+    items.push(`點心點譯工具主程式：v${appUpdate.latestVersion}（目前為 v${APP_VERSION}）`);
+  }
+  if (tableCheck?.cantoneseUpdateAvailable) {
+    items.push(`點心粵語點字字庫：v${tableCheck.latestCantoneseVersion}`);
+  }
+  if (tableCheck?.englishUpdateAvailable) {
+    items.push(`官方 liblouis 英文點字表：v${tableCheck.latestEnglishVersion}`);
+  }
+
+  return (
+    <AccessibleModal
+      title="發現新版本更新"
+      onClose={onRemindLater}
+      footer={
+        <>
+          <button type="button" className="btn btn-primary" onClick={onOpenUpdates}>
+            立即前往更新中心
+          </button>
+          <button type="button" className="btn" onClick={onRemindLater}>
+            稍後提醒
+          </button>
+          <button type="button" className="btn" onClick={onSkipVersion}>
+            略過此版本
+          </button>
+        </>
+      }
+    >
+      <div role="document" tabIndex={0} aria-label="新版本更新通知內容">
+        <p style={{ margin: '4px 0 8px', fontSize: 15 }}>
+          偵測到以下可用更新（桌面版不會自動覆蓋，您可自由選擇是否更新）：
+        </p>
+        <ul style={{ margin: '0 0 10px', paddingLeft: 20, fontSize: 14.5, lineHeight: 1.7 }}>
+          {items.map((item) => (
+            <li key={item}>
+              <strong>{item}</strong>
+            </li>
+          ))}
+        </ul>
+        <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-muted)' }}>
+          按 <code>Esc</code> 可關閉並直接回到編輯區；日後亦可隨時透過「說明（Alt+H）→ 檢查字表與程式更新」或按{' '}
+          <code>{shortcutLabel}</code> 開啟更新中心。
         </p>
       </div>
     </AccessibleModal>

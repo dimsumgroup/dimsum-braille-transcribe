@@ -308,6 +308,11 @@ fn open_native_menu(app: AppHandle, mnemonic: Option<String>) -> Result<(), Stri
     menu::open_native_menu(&app, ch)
 }
 
+#[tauri::command]
+fn set_update_available_badge(app: AppHandle, available: bool) {
+    menu::set_updates_menu_badge(&app, available);
+}
+
 fn find_startup_file_from_args() -> Option<PathBuf> {
     std::env::args_os()
         .skip(1)
@@ -362,6 +367,7 @@ pub fn run() {
             install_app_update,
             open_external_url,
             open_native_menu,
+            set_update_available_badge,
         ])
         .build(tauri::generate_context!())
         .expect("建立點心點譯工具桌面版時發生錯誤");

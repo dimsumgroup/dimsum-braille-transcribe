@@ -35,7 +35,7 @@ export interface DesktopAppUpdateInfo {
   notes?: string;
 }
 
-export const APP_VERSION = '0.1.8';
+export const APP_VERSION = '0.1.9';
 
 /** Official Dimsum Group website (hub for Dimsum Braille IME, Dimsum Braille Transcribe, etc.). */
 export const OFFICIAL_WEBSITE_URL = 'https://www.dimsumbrl.work/';
@@ -100,6 +100,52 @@ export async function openDesktopNativeMenu(mnemonic?: string): Promise<void> {
     await tauriInvoke<void>('open_native_menu', { mnemonic: mnemonic ?? null });
   } catch {
     // non-fatal on platforms without native Win32 menu trigger
+  }
+}
+
+/** Sync native Desktop Help/View menu item text to indicate when app or table updates are available. */
+export async function syncDesktopUpdateBadge(available: boolean): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    await tauriInvoke<void>('set_update_available_badge', { available });
+  } catch {
+    // ignore if unavailable
+  }
+}
+
+const SKIPPED_UPDATE_STORAGE_KEY = 'dimsum.skippedUpdateSignature.v1';
+
+/** Build a stable signature for currently available app/table updates so "Skip this version" only suppresses identical updates. */
+export function buildUpdateSignature(opts: {
+  appVersion?: string | null;
+  cantoneseVersion?: string | null;
+  englishVersion?: string | null;
+}): string {
+  const parts: string[] = [];
+  if (opts.appVersion) parts.push(`app:${opts.appVersion}`);
+  if (opts.cantoneseVersion) parts.push(`zh:${opts.cantoneseVersion}`);
+  if (opts.englishVersion) parts.push(`en:${opts.englishVersion}`);
+  return parts.join('|');
+}
+
+export function getSkippedUpdateSignature(): string {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(SKIPPED_UPDATE_STORAGE_KEY) || '' : '';
+  } catch {
+    return '';
+  }
+}
+
+export function setSkippedUpdateSignature(signature: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (!signature) {
+      localStorage.removeItem(SKIPPED_UPDATE_STORAGE_KEY);
+    } else {
+      localStorage.setItem(SKIPPED_UPDATE_STORAGE_KEY, signature);
+    }
+  } catch {
+    // ignore storage quota / privacy mode errors
   }
 }
 

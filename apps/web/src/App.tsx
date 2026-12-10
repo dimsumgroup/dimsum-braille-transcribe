@@ -40,6 +40,7 @@ import {
   LayoutModal,
   ManualTranslateModal,
   PrintPreviewModal,
+  StartupUpdateModal,
   UnsavedChangesModal,
   UpdatesModal,
   type UnsavedActionIntent,
@@ -51,9 +52,11 @@ import {
   APP_VERSION,
   DESKTOP_DOWNLOAD_URL,
   OFFICIAL_WEBSITE_URL,
+  buildUpdateSignature,
   checkDesktopAppUpdate,
   extractFileName,
   forceCloseDesktopApp,
+  getSkippedUpdateSignature,
   isMacPlatform,
   isTauriDesktop,
   openDesktopFileDialog,
@@ -62,8 +65,10 @@ import {
   pickWebOpenFile,
   pickWebSaveFileHandle,
   saveBytesFile,
+  setSkippedUpdateSignature,
   stripDocumentExtension,
   syncDesktopUnsavedChanges,
+  syncDesktopUpdateBadge,
   takeDesktopStartupFile,
   writeDesktopPath,
   writeWebFileHandle,
@@ -84,6 +89,7 @@ type ActiveDialog =
   | 'layout'
   | 'print'
   | 'updates'
+  | 'startupUpdate'
   | 'help'
   | 'shortcuts'
   | 'about'
@@ -133,7 +139,6 @@ export function App() {
   const [versions, setVersions] = useState<InstalledTableVersions | null>(null);
   const [liblouisWasmVersion, setLiblouisWasmVersion] = useState('');
   const [dictEntryCount, setDictEntryCount] = useState(0);
-  const [updateBanner, setUpdateBanner] = useState<{ text: string; warn?: boolean } | null>(null);
 
   // Document state + Undo/Redo history
   const [doc, setDoc] = useState<BxbDocument>(() => createEmptyDocument('未命名文件'));
@@ -169,16 +174,21 @@ export function App() {
   const [userCustomDict, setUserCustomDict] = useState<CustomDictEntry[]>([]);
   const [startupTableCheck, setStartupTableCheck] = useState<TableUpdateCheckResult | null>(null);
   const [startupAppUpdate, setStartupAppUpdate] = useState<DesktopAppUpdateInfo | null>(null);
+  const [pendingUpdateSignature, setPendingUpdateSignature] = useState('');
 
   // ARIA live announcer state
   const [liveMessage, setLiveMessage] = useState('');
   const announceSeqRef = useRef(0);
 
-  // Refs for editors, file input & dialog re-entrancy guard
+  // Refs for editors, file input, dialog re-entrancy & non-intrusive update guards
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const brailleAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isFileDialogOpenRef = useRef(false);
+  const hasUserInteractedRef = useRef(false);
+  const activeDialogRef = useRef<ActiveDialog>(null);
+  const dirtyRef = useRef(false);
+  const hasTextContentRef = useRef(false);
 
   // CJK IME composition state (prevents React controlled updates from aborting Chinese IME composition)
   const isTextComposingRef = useRef(false);
@@ -192,6 +202,59 @@ export function App() {
     const suffix = announceSeqRef.current % 2 === 0 ? '\u200B' : '';
     setLiveMessage(msg + suffix);
   }, []);
+
+  const hasAnyUpdate = Boolean(
+    startupAppUpdate?.available ||
+      startupTableCheck?.cantoneseUpdateAvailable ||
+      startupTableCheck?.englishUpdateAvailable,
+  );
+
+  useEffect(() => {
+    activeDialogRef.current = activeDialog;
+  }, [activeDialog]);
+
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
+
+  // Keep native Desktop Help/View menu labels in sync with whether updates are available
+  useEffect(() => {
+    if (!desktop) return;
+    void syncDesktopUpdateBadge(hasAnyUpdate);
+  }, [desktop, hasAnyUpdate]);
+
+  // Web PWA: silently apply newly activated Service Worker ONLY when user has not started typing
+  useEffect(() => {
+    if (desktop || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloaded = false;
+
+    const onControllerChange = () => {
+      if (!hadController || reloaded) return;
+      if (
+        hasUserInteractedRef.current ||
+        dirtyRef.current ||
+        hasTextContentRef.current ||
+        activeDialogRef.current !== null
+      ) {
+        return;
+      }
+      reloaded = true;
+      window.location.reload();
+    };
+
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => reg?.update())
+      .catch(() => {
+        // ignore offline SW check errors
+      });
+
+    return () => {
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+    };
+  }, [desktop]);
 
   // Apply theme & font scale to document root
   useEffect(() => {
@@ -214,9 +277,7 @@ export function App() {
         setEngineReady(true);
 
         if (res.autoUpdatedTables.length > 0) {
-          const msg = `網頁版已自動更新字表：${res.autoUpdatedTables.join('、')}`;
-          setUpdateBanner({ text: msg });
-          announce(msg);
+          announce(`點心點譯工具已就緒，並已自動更新字表：${res.autoUpdatedTables.join('、')}`);
         } else {
           announce(
             `點心點譯工具已就緒，粵語字庫 ${res.dictEntryCount.toLocaleString()} 詞，官方 liblouis v${res.liblouisWasmVersion} 已載入。`,
@@ -229,10 +290,14 @@ export function App() {
             ([tableSettled, appSettled]) => {
               if (cancelled) return;
               const avail: string[] = [];
+              let nextAppVersion: string | null = null;
+              let nextZhVersion: string | null = null;
+              let nextEnVersion: string | null = null;
 
               if (appSettled.status === 'fulfilled' && appSettled.value) {
                 setStartupAppUpdate(appSettled.value);
                 if (appSettled.value.available && appSettled.value.latestVersion) {
+                  nextAppVersion = appSettled.value.latestVersion;
                   avail.push(`點心點譯工具主程式 v${appSettled.value.latestVersion}`);
                 }
               }
@@ -241,17 +306,37 @@ export function App() {
                 const { check } = tableSettled.value;
                 setStartupTableCheck(check);
                 if (check.cantoneseUpdateAvailable) {
+                  nextZhVersion = check.latestCantoneseVersion;
                   avail.push(`點心粵語字庫 v${check.latestCantoneseVersion}`);
                 }
                 if (check.englishUpdateAvailable) {
+                  nextEnVersion = check.latestEnglishVersion;
                   avail.push(`官方 liblouis 英文點字表 v${check.latestEnglishVersion}`);
                 }
               }
 
-              if (avail.length > 0) {
-                const msg = `發現新版可供選擇更新：${avail.join('、')}（請開啟「字表與程式更新中心」決定是否更新）`;
-                setUpdateBanner({ text: msg, warn: true });
-                announce(msg);
+              const sig = buildUpdateSignature({
+                appVersion: nextAppVersion,
+                cantoneseVersion: nextZhVersion,
+                englishVersion: nextEnVersion,
+              });
+              setPendingUpdateSignature(sig);
+
+              if (avail.length > 0 && sig) {
+                const skipped = getSkippedUpdateSignature();
+                if (skipped === sig) {
+                  return;
+                }
+                // Only pop up the accessible update dialog if the user has NOT started typing / opened a file
+                if (!hasUserInteractedRef.current && activeDialogRef.current === null) {
+                  setActiveDialog('startupUpdate');
+                  announce(`發現新版本更新：${avail.join('、')}`);
+                } else {
+                  const shortcutHint = mac ? 'Cmd+Shift+U' : 'Alt+H 或 Ctrl+Shift+U';
+                  announce(
+                    `發現新版本更新：${avail.join('、')}，您可於方便時按 ${shortcutHint} 開啟更新中心`,
+                  );
+                }
               }
             },
           );
@@ -265,7 +350,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [announce, desktop]);
+  }, [announce, desktop, mac]);
 
   // Derived print text, braille display text, and formatted pages
   const printText = useMemo(() => documentToPrintText(doc), [doc]);
@@ -274,6 +359,10 @@ export function App() {
     () => (brailleAsciiView ? unicodeBrailleToAscii(brailleUnicodeText, false) : brailleUnicodeText),
     [brailleUnicodeText, brailleAsciiView],
   );
+
+  useEffect(() => {
+    hasTextContentRef.current = printText.trim().length > 0;
+  }, [printText]);
 
   const formatted = useMemo(() => formatDocument(doc), [doc]);
   const totalPages = formatted.pages.length;
@@ -285,6 +374,7 @@ export function App() {
 
   const commitDocument = useCallback(
     (updater: (prev: BxbDocument) => BxbDocument, markDirty = true) => {
+      hasUserInteractedRef.current = true;
       setDoc((prev) => {
         const next = updater(prev);
         if (next === prev) return prev;
@@ -646,6 +736,7 @@ export function App() {
       filePath?: string,
       webHandle?: WebFileSystemFileHandle | null,
     ) => {
+      hasUserInteractedRef.current = true;
       try {
         const { doc: importedDoc, notice } = engineService.importFileBytes(
           bytes,
@@ -1418,6 +1509,9 @@ export function App() {
         } else if (keyLower === 'g') {
           e.preventDefault();
           setActiveDialog('goto');
+        } else if (keyLower === 'u' && e.shiftKey) {
+          e.preventDefault();
+          setActiveDialog('updates');
         } else if (keyLower === 'l') {
           e.preventDefault();
           setParagraphAlign('left');
@@ -1693,7 +1787,12 @@ export function App() {
           { id: 'font-up', label: '放大字體 (+15%)', onSelect: () => setFontScale((s) => Math.min(200, s + 15)) },
           { id: 'font-down', label: '縮小字體 (-15%)', onSelect: () => setFontScale((s) => Math.max(70, s - 15)) },
           { id: 'sep3', label: '', separator: true },
-          { id: 'updates', label: '字表與程式更新中心…', onSelect: () => setActiveDialog('updates') },
+          {
+            id: 'updates',
+            label: hasAnyUpdate ? '字表與程式更新中心（有新版本）…' : '字表與程式更新中心…',
+            shortcut: `${modLabel}+Shift+U`,
+            onSelect: () => setActiveDialog('updates'),
+          },
         ],
       },
       {
@@ -1723,6 +1822,12 @@ export function App() {
           },
           { id: 'sep-dimsum', label: '', separator: true },
           {
+            id: 'help-updates',
+            label: hasAnyUpdate ? '檢查字表與程式更新（有新版本）…' : '檢查字表與程式更新…',
+            shortcut: `${modLabel}+Shift+U`,
+            onSelect: () => setActiveDialog('updates'),
+          },
+          {
             id: 'about',
             label: '關於點心點譯工具與版權說明…',
             onSelect: () => setActiveDialog('about'),
@@ -1749,6 +1854,7 @@ export function App() {
       altLabel,
       mac,
       desktop,
+      hasAnyUpdate,
       undoStack.length,
       redoStack.length,
       brailleMode,
@@ -1929,6 +2035,7 @@ export function App() {
           setFontScale((s) => Math.max(70, s - 15));
           break;
         case 'view:updates':
+        case 'help:updates':
           setActiveDialog('updates');
           break;
         case 'help:guide':
@@ -2153,23 +2260,6 @@ export function App() {
           </div>
         </div>
       </header>
-
-      {/* Update Notification Banner */}
-      {updateBanner && (
-        <div className={`update-banner ${updateBanner.warn ? 'warn' : ''}`} role="status">
-          <span>{updateBanner.text}</span>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {updateBanner.warn && (
-              <button type="button" className="btn" onClick={() => setActiveDialog('updates')}>
-                開啟更新中心
-              </button>
-            )}
-            <button type="button" className="btn" onClick={() => setUpdateBanner(null)}>
-              知道了
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Boot status or error */}
       {bootError && (
@@ -2574,11 +2664,22 @@ export function App() {
             setStartupTableCheck(check);
             return check;
           }}
+          onAppUpdateChecked={setStartupAppUpdate}
           onApplyTableUpdate={async (kind) => {
             const res = await engineService.applyTableUpdate(kind);
             setVersions(res.versions);
             setDictEntryCount(engineService.dict.getStats().entryCount);
-            setUpdateBanner(null);
+            setStartupTableCheck((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    cantoneseUpdateAvailable:
+                      kind === 'cantonese' ? false : prev.cantoneseUpdateAvailable,
+                    englishUpdateAvailable:
+                      kind === 'english' ? false : prev.englishUpdateAvailable,
+                  }
+                : prev,
+            );
             announce(
               kind === 'cantonese'
                 ? `已更新點心粵語字庫至 v${res.version}`
@@ -2591,7 +2692,41 @@ export function App() {
             setDictEntryCount(engineService.dict.getStats().entryCount);
             announce('已還原至隨程式內建字表');
           }}
-          onClose={() => setActiveDialog(null)}
+          onClose={() => {
+            setActiveDialog(null);
+            requestAnimationFrame(() => {
+              const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+              el?.focus();
+            });
+          }}
+        />
+      )}
+
+      {activeDialog === 'startupUpdate' && (
+        <StartupUpdateModal
+          appUpdate={startupAppUpdate}
+          tableCheck={startupTableCheck}
+          onOpenUpdates={() => setActiveDialog('updates')}
+          onRemindLater={() => {
+            setActiveDialog(null);
+            requestAnimationFrame(() => {
+              const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+              el?.focus();
+            });
+          }}
+          onSkipVersion={() => {
+            if (pendingUpdateSignature) {
+              setSkippedUpdateSignature(pendingUpdateSignature);
+            }
+            setActiveDialog(null);
+            announce(
+              `已略過此版本更新提醒，您仍可隨時由說明選單（Alt+H）或按 ${modLabel}+Shift+U 檢查更新`,
+            );
+            requestAnimationFrame(() => {
+              const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+              el?.focus();
+            });
+          }}
         />
       )}
 

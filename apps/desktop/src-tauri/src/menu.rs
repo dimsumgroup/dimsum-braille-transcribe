@@ -151,6 +151,12 @@ pub fn build_native_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R
         .item(&m(app, "help:speak-mode", "語音報讀點字模式 (Alt+Shift+B)", None)?)
         .item(&m(app, "help:speak-win", "語音報讀視窗狀態 (Alt+Shift+W)", None)?)
         .separator()
+        .item(&m(
+            app,
+            "help:updates",
+            "檢查字表與程式更新…",
+            Some("CmdOrCtrl+Shift+U"),
+        )?)
         .item(&m(app, "help:about", "關於點心點譯工具與版權說明…", None)?)
         .item(&m(
             app,
@@ -188,6 +194,36 @@ pub fn build_native_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R
         .item(&view_menu)
         .item(&help_menu)
         .build()
+}
+
+/// Update native menu item labels to reflect whether app/table updates are available.
+pub fn set_updates_menu_badge<R: Runtime>(app: &AppHandle<R>, available: bool) {
+    let Some(menu) = app.menu() else {
+        return;
+    };
+    let help_label = if available {
+        "檢查字表與程式更新（有新版本）…"
+    } else {
+        "檢查字表與程式更新…"
+    };
+    let view_label = if available {
+        "字表與程式更新中心（有新版本）…"
+    } else {
+        "字表與程式更新中心…"
+    };
+
+    if let Ok(items) = menu.items() {
+        for kind in items {
+            if let Some(sub) = kind.as_submenu() {
+                if let Some(item) = sub.get("help:updates").and_then(|k| k.as_menuitem().cloned()) {
+                    let _ = item.set_text(help_label);
+                }
+                if let Some(item) = sub.get("view:updates").and_then(|k| k.as_menuitem().cloned()) {
+                    let _ = item.set_text(view_label);
+                }
+            }
+        }
+    }
 }
 
 /// Forward a native OS menu click/shortcut directly to the React frontend handler.

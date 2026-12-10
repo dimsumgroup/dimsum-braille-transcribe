@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  buildUpdateSignature,
   extractFileName,
   pickWebSaveFileHandle,
   stripDocumentExtension,
@@ -23,6 +24,18 @@ describe('platform filename helpers', () => {
     expect(stripDocumentExtension('braille.brl')).toBe('braille');
     expect(stripDocumentExtension('.bxb')).toBe('未命名文件');
     expect(stripDocumentExtension('')).toBe('未命名文件');
+  });
+
+  it('builds stable update signatures for skip-this-version logic', () => {
+    expect(buildUpdateSignature({})).toBe('');
+    expect(buildUpdateSignature({ appVersion: '0.1.9' })).toBe('app:0.1.9');
+    expect(
+      buildUpdateSignature({
+        appVersion: '0.1.9',
+        cantoneseVersion: '2026.12.15',
+        englishVersion: '3.41.0',
+      }),
+    ).toBe('app:0.1.9|zh:2026.12.15|en:3.41.0');
   });
 });
 

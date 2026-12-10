@@ -16,6 +16,6 @@
     "test": "pnpm --filter @dimsum/core test && pnpm --filter @dimsum/web test",
     "test:desktop": "pnpm --filter @dimsum/desktop test:rust",
     "check:desktop": "pnpm --filter @dimsum/desktop check:rust",
-    "typecheck": "pnpm --filter @dimsum/core typecheck && pnpm --filter @dimsum/web typecheck"
+    "typecheck": "pnpm --filter @dimsum/core build && pnpm --filter @dimsum/web typecheck"
   }
 }

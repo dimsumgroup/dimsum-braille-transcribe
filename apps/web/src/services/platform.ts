@@ -33,7 +33,7 @@ export interface DesktopAppUpdateInfo {
   notes?: string;
 }
 
-export const APP_VERSION = '0.1.3';
+export const APP_VERSION = '0.1.4';
 
 /** Official Dimsum Group website (hub for Dimsum Braille IME, Dimsum Braille Translator, etc.). */
 export const OFFICIAL_WEBSITE_URL = 'https://www.dimsumbrl.work/';

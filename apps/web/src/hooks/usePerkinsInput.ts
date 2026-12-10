@@ -14,7 +14,7 @@
  */
 
 import { useCallback, useRef, type KeyboardEvent } from 'react';
-import { BRAILLE_BLANK, maskToUnicodeBraille } from '@dimsum/core';
+import { BRAILLE_BLANK, isUnicodeBrailleChar, maskToUnicodeBraille } from '@dimsum/core';
 
 export const PERKINS_KEY_TO_BIT: Record<string, number> = {
   KeyF: 0x01, // Dot 1
@@ -110,6 +110,12 @@ export function usePerkinsInput(
       const hasModifier = e.ctrlKey || e.altKey || e.metaKey;
       const res = processPerkinsKeyDown(stateRef.current, e.code, hasModifier);
       if (res.handled) {
+        e.preventDefault();
+        return;
+      }
+      // Block stray non-Perkins printable keys (e.g. slipped fingers on G/H/A/;) while Perkins mode is on,
+      // while keeping Backspace, Delete, Enter, arrows, modifier shortcuts, and Unicode Braille untouched.
+      if (!hasModifier && e.key.length === 1 && !isUnicodeBrailleChar(e.key)) {
         e.preventDefault();
       }
     },

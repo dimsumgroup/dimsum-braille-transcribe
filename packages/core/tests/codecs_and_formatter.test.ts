@@ -12,9 +12,11 @@ import {
   exportBrf,
   extractParagraphsFromDocx,
   extractParagraphsFromRtf,
+  filterValidBrailleInput,
   formatDocument,
   importBrf,
   importBrt,
+  isValidBrailleInputChar,
   translateCantoneseSegment,
   unicodeBrailleToAscii,
   verifySha256,
@@ -179,5 +181,29 @@ describe('File Codecs (.bxb, .brt, .brf, .txt, .docx, .rtf), Zero-Split Formatte
 
     expect(await verifySha256(cantoBytes, manifest.cantonese.sha256)).toBe(true);
     expect(await verifySha256(enBytes, manifest.english.sha256)).toBe(true);
+  });
+
+  it('filters out Chinese, full-width, Bopomofo, and emoji characters from Braille editor input', () => {
+    expect(isValidBrailleInputChar('⠞')).toBe(true);
+    expect(isValidBrailleInputChar('⠀')).toBe(true);
+    expect(isValidBrailleInputChar('a')).toBe(true);
+    expect(isValidBrailleInputChar('T')).toBe(true);
+    expect(isValidBrailleInputChar(' ')).toBe(true);
+    expect(isValidBrailleInputChar('\n')).toBe(true);
+
+    expect(isValidBrailleInputChar('點')).toBe(false);
+    expect(isValidBrailleInputChar('，')).toBe(false);
+    expect(isValidBrailleInputChar('ㄅ')).toBe(false);
+    expect(isValidBrailleInputChar('１')).toBe(false);
+    expect(isValidBrailleInputChar('😀')).toBe(false);
+
+    expect(filterValidBrailleInput('你好點心，。！？')).toEqual({
+      cleaned: '',
+      removedCount: 8,
+    });
+    expect(filterValidBrailleInput('點心 ⠞⠖⠁⠎⠸\nT6AS_ １２３😀')).toEqual({
+      cleaned: ' ⠞⠖⠁⠎⠸\nT6AS_ ',
+      removedCount: 6,
+    });
   });
 });

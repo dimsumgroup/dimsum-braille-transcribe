@@ -18,6 +18,7 @@ import {
   exportBrf,
   exportPlainText,
   exportUnicodeBrailleText,
+  filterValidBrailleInput,
   formatDocument,
   nextId,
   unicodeBrailleToAscii,
@@ -410,6 +411,73 @@ export function App() {
       if (phIdx >= 0) setActivePhraseIdx(phIdx);
     },
     [doc.paragraphs, brailleAsciiView],
+  );
+
+  // --- Braille Editor Input Guard (blocks Chinese / CJK / non-Braille text in #braille-editor) ---
+  const lastBrailleRejectAnnounceRef = useRef(0);
+  const announceBrailleInputRejected = useCallback(() => {
+    const now = Date.now();
+    if (now - lastBrailleRejectAnnounceRef.current < 1500) return;
+    lastBrailleRejectAnnounceRef.current = now;
+    announce('點字編輯區僅接受點字字元，已略過非點字文字；請按 F6 切換至文字編輯區輸入中文');
+  }, [announce]);
+
+  const applySanitizedBrailleInput = useCallback(
+    (rawValue: string, caretPos: number) => {
+      if (!engineReady) return;
+      const prevLines = brailleDisplayText.split('\n');
+      const rawLines = rawValue.split('\n');
+      let cleaned: string;
+      let removedCount = 0;
+
+      if (rawLines.length === prevLines.length) {
+        const sanitizedLines = rawLines.map((line, idx) => {
+          if (line === prevLines[idx]) return line;
+          const res = filterValidBrailleInput(line);
+          removedCount += res.removedCount;
+          return res.cleaned;
+        });
+        cleaned = sanitizedLines.join('\n');
+      } else {
+        const res = filterValidBrailleInput(rawValue);
+        cleaned = res.cleaned;
+        removedCount = res.removedCount;
+      }
+
+      if (removedCount > 0) {
+        announceBrailleInputRejected();
+        const beforeCaret = rawValue.slice(0, caretPos);
+        const beforeLines = beforeCaret.split('\n');
+        let nextCaret = 0;
+        if (rawLines.length === prevLines.length) {
+          for (let i = 0; i < beforeLines.length; i++) {
+            const seg = beforeLines[i]!;
+            if (i > 0) nextCaret += 1; // newline
+            nextCaret += rawLines[i] === prevLines[i] ? seg.length : filterValidBrailleInput(seg).cleaned.length;
+          }
+        } else {
+          nextCaret = filterValidBrailleInput(beforeCaret).cleaned.length;
+        }
+
+        if (cleaned !== brailleDisplayText) {
+          handleBrailleTextChange(cleaned);
+        } else if (brailleAreaRef.current && brailleAreaRef.current.value !== cleaned) {
+          brailleAreaRef.current.value = cleaned;
+        }
+        updateCursorState('braille', cleaned, nextCaret);
+        requestAnimationFrame(() => {
+          const el = brailleAreaRef.current;
+          if (el && document.activeElement === el) {
+            el.setSelectionRange(nextCaret, nextCaret);
+          }
+        });
+        return;
+      }
+
+      handleBrailleTextChange(cleaned);
+      updateCursorState('braille', cleaned, caretPos);
+    },
+    [engineReady, brailleDisplayText, handleBrailleTextChange, updateCursorState, announceBrailleInputRejected],
   );
 
   // --- Translation Actions (F11 / Shift+F11 / Ctrl+F11 / F12) ---
@@ -1826,11 +1894,15 @@ export function App() {
           <textarea
             ref={brailleAreaRef}
             id="braille-editor"
+            lang="en"
             className="editor-textarea braille-textarea"
             value={localBrailleDraft ?? brailleDisplayText}
             readOnly={!engineReady}
             aria-busy={!engineReady}
             spellCheck={false}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
             placeholder={
               engineReady
                 ? perkinsEnabled
@@ -1846,7 +1918,18 @@ export function App() {
                 const committed = e.currentTarget.value;
                 setLocalBrailleDraft(null);
                 if (engineReady) {
-                  handleBrailleTextChange(committed);
+                  applySanitizedBrailleInput(committed, e.currentTarget.selectionStart ?? committed.length);
+                }
+              }
+            }}
+            onBeforeInput={(e) => {
+              if (!engineReady) return;
+              const native = e.nativeEvent as InputEvent;
+              if (native.inputType === 'insertText' && native.data) {
+                const { cleaned, removedCount } = filterValidBrailleInput(native.data);
+                if (removedCount > 0 && cleaned.length === 0) {
+                  e.preventDefault();
+                  announceBrailleInputRejected();
                 }
               }
             }}
@@ -1859,8 +1942,7 @@ export function App() {
               const committed = e.currentTarget.value;
               setLocalBrailleDraft(null);
               if (!engineReady) return;
-              handleBrailleTextChange(committed);
-              updateCursorState('braille', committed, e.currentTarget.selectionStart ?? committed.length);
+              applySanitizedBrailleInput(committed, e.currentTarget.selectionStart ?? committed.length);
             }}
             onKeyDown={perkins.handleKeyDown}
             onKeyUp={(e) => {
@@ -1879,8 +1961,7 @@ export function App() {
                 return;
               }
               setLocalBrailleDraft(null);
-              handleBrailleTextChange(val);
-              updateCursorState('braille', val, e.target.selectionStart ?? val.length);
+              applySanitizedBrailleInput(val, e.target.selectionStart ?? val.length);
             }}
           />
         </section>

@@ -167,6 +167,41 @@ export function isUnicodeBrailleChar(ch: string): boolean {
   return cp >= 0x2800 && cp <= 0x28ff;
 }
 
+/**
+ * Check whether a character is valid inside the Braille editor pane:
+ *  - Unicode Braille Patterns (`U+2800`..`U+28FF`)
+ *  - NABCC / BRF ASCII Braille characters (`0x20`..`0x7E`, including space)
+ *  - Line breaks (`\n`, `\r`, `\x0c`)
+ * Rejects Chinese/CJK characters, full-width punctuation/alphanumerics, Bopomofo, emoji, etc.
+ */
+export function isValidBrailleInputChar(ch: string): boolean {
+  if (!ch) return false;
+  if (ch === '\n' || ch === '\r' || ch === '\x0c') return true;
+  if (isUnicodeBrailleChar(ch)) return true;
+  return ASCII_TO_MASK.has(ch);
+}
+
+/**
+ * Strip non-Braille characters (such as Chinese characters, CJK punctuation, Bopomofo,
+ * full-width alphanumerics, or emoji) from Braille editor input while preserving
+ * Unicode Braille, NABCC/BRF ASCII Braille, spaces, and line breaks.
+ */
+export function filterValidBrailleInput(input: string): {
+  cleaned: string;
+  removedCount: number;
+} {
+  let cleaned = '';
+  let removedCount = 0;
+  for (const ch of input) {
+    if (isValidBrailleInputChar(ch)) {
+      cleaned += ch;
+    } else {
+      removedCount++;
+    }
+  }
+  return { cleaned, removedCount };
+}
+
 /** Convert a single NABCC/BRF/BRITE ASCII char to Unicode Braille. Passes through newlines/tabs. */
 export function asciiCharToUnicodeBraille(ch: string): string {
   if (ch === '\n' || ch === '\r' || ch === '\t' || ch === '\x0c') return ch;

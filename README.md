@@ -7,9 +7,9 @@
 - **桌面版下載（Windows / macOS）**：見 [GitHub Releases](https://github.com/dimsumgroup/dimsum-braille-translator/releases)
 - **使用者說明手冊**：見 [`docs/USER_GUIDE.md`](./docs/USER_GUIDE.md)（桌面版與網頁版程式內亦可按 `F1` 直接離線查閱）
 
-本專案延續香港盲人社群長期熟悉的**亮點（BRITE）**操作流程與快捷鍵，結合 23.5 萬詞**點心粵語點字字庫**與最新官方 **liblouis v3.40.0** 英文／電腦點字引擎，並全面針對螢幕閱讀器（NVDA、JAWS、VoiceOver）及點字顯示器（Refreshable Braille Display）優化。
+本專案由 **Dimsum Group** 獨立研發，結合 23.5 萬詞**點心粵語點字字庫**與最新官方 **liblouis v3.40.0** 英文／電腦點字引擎，並全面針對螢幕閱讀器（NVDA、JAWS、VoiceOver）及點字顯示器（Refreshable Braille Display）優化。
 
-> **English Summary**: *Dimsum Braille Translator* (by **Dimsum Group**, creators of [Dimsum Braille IME](https://www.dimsumbrl.work/)) is an open-source, screen-reader-first Cantonese & English bidirectional Braille translation editor for **Web (PWA at https://translate.dimsumbrl.work), Windows, and macOS**. It preserves the familiar workflow and hotkeys of HKBU's legacy BRITE tool while upgrading to the curated Dimsum Cantonese Braille dictionary (235,172 entries) and official `liblouis v3.40.0` (UEB G1/G2, US G1/G2, Comp6, Comp8) compiled to WebAssembly.
+> **English Summary**: *Dimsum Braille Translator* (independently developed by **Dimsum Group**, creators of [Dimsum Braille IME](https://www.dimsumbrl.work/)) is an open-source, screen-reader-first Cantonese & English bidirectional Braille translation editor for **Web (PWA at https://translate.dimsumbrl.work), Windows, and macOS**, powered by the curated Dimsum Cantonese Braille dictionary (235,172 entries) and official `liblouis v3.40.0` (UEB G1/G2, US G1/G2, Comp6, Comp8) compiled to WebAssembly.
 
 ---
 
@@ -24,8 +24,8 @@
 - **雙視窗即時同步 ＋ Perkins 六鍵點字輸入**
   - **文字編輯區**與**點字編輯區**（預設輸出標準 **Unicode 點字 `U+2800–U+28FF`**，點字顯示器直接精準摸讀，亦可切換 NABCC ASCII 檢視）雙向即時同步。
   - 內建 **Perkins 六鍵點字輸入模式**（`Alt+6` 開關：`F / D / S` 對應 1/2/3 點，`J / K / L` 對應 4/5/6 點，`Space` 空格），在無點字鍵盤的一般筆電上也能高速輸入 6 點點字。
-- **專屬 `.bxb` 專案檔 ＋ 向下相容舊版亮點 `.brt`**
-  - 支援直接開啟並無損匯入舊版亮點 **`.brt`** 專案檔（自動處理 BRITE 雙 ASCII 編碼差異、頁首 `$page` 與段落縮排），但**儲存時一律儲存為新版 `.bxb` 專案檔**，不覆蓋舊檔。
+- **專屬 `.bxb` 專案檔 ＋ 支援多種常見檔案匯入**
+  - 支援直接開啟並匯入 **`.brt`** 點字檔案（方便使用者讀取既有文件），**儲存時一律儲存為 `.bxb` 專案檔**，不覆蓋原檔。
   - 同時支援匯入 **`.docx`（Word）**、**`.rtf`**、**`.brf`（格式化點字）**、**`.brl`（Unicode 點字）**、**`.txt`（UTF-8 / UTF-16 / Big5-HKSCS）**，以及匯出 **格式化點字 `.brf`**、**Unicode 點字 `.brl`** 與**純文字 `.txt`**。
 - **雙重列印方式（點字打印機 RAW 直印 ＋ 格式化點字 `.brf` 匯出）**
   - 內建點字自動斷行分頁預覽（預設 40 格 × 26 行、首行縮排 2 格、頁首右上角頁碼，可自由自訂）。
@@ -36,7 +36,7 @@
 
 ---
 
-## 常用快捷鍵（延續亮點 BRITE 習慣，並避開 macOS VoiceOver 衝突）
+## 常用快捷鍵（Windows / macOS）
 
 | 功能 | Windows | macOS |
 | :--- | :--- | :--- |

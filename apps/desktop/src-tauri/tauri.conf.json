@@ -34,7 +34,7 @@
     "copyright": "Copyright (c) 2026 Dimsum Group. MIT License (liblouis LGPL-2.1+).",
     "category": "Utility",
     "shortDescription": "點心粵語及英文雙向點字轉譯編輯工具",
-    "longDescription": "開源跨平台粵語及英文雙向點字轉譯編輯工具，支援點心粵語字庫、官方 liblouis 英文點字表、Perkins 六鍵輸入、.bxb 專案檔與亮點 .brt 匯入，以及點字打印機 RAW 直印。",
+    "longDescription": "開源跨平台粵語及英文雙向點字轉譯編輯工具，支援點心粵語字庫、官方 liblouis 英文點字表、Perkins 六鍵輸入、.bxb 專案檔與 .brt 點字檔匯入，以及點字打印機 RAW 直印。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -52,9 +52,9 @@
       },
       {
         "ext": ["brt"],
-        "name": "亮點舊版專案檔",
-        "description": "亮點舊版點字專案檔（匯入後將儲存為 .bxb）",
-        "mimeType": "application/x-brite-brt",
+        "name": "點字檔案 (BRT)",
+        "description": "支援匯入之 .brt 點字檔案（儲存時將轉存為 .bxb）",
+        "mimeType": "application/x-brt",
         "role": "Viewer"
       },
       {

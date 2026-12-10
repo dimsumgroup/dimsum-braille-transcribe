@@ -94,14 +94,14 @@ function parseAlign(val: string | undefined): ParagraphAlign {
 /**
  * Import a legacy HKBU BRITE `.brt` file (gzipped or uncompressed XML) into a `BxbDocument`.
  */
-export function importBrt(bytes: Uint8Array, filename = '匯入的亮點文件'): BxbDocument {
+export function importBrt(bytes: Uint8Array, filename = '匯入的點字文件'): BxbDocument {
   const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
   const rawBytes = isGzip ? gunzipSync(bytes) : bytes;
   const xml = new TextDecoder('utf-8').decode(rawBytes);
 
   const rootMatch = /<brt\b([^>]*)>/i.exec(xml);
   if (!rootMatch) {
-    throw new Error('無效的亮點 .brt 檔案：找不到 <brt> 根標籤');
+    throw new Error('無效的 .brt 檔案：找不到 <brt> 根標籤');
   }
 
   const rootAttrs = parseAttributes(rootMatch[1]!);

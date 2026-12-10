@@ -658,7 +658,7 @@ export function LayoutModal({ layout, onSave, onClose }: LayoutModalProps) {
               });
             }}
           >
-            <option value="top-right">頁首右上角（亮點預設）</option>
+            <option value="top-right">頁首右上角（預設）</option>
             <option value="bottom-right">頁尾右下角</option>
             <option value="none">不顯示頁碼</option>
           </select>
@@ -1094,7 +1094,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
 
   const shortcutSections: Array<{ title: string; rows: Array<[string, string]> }> = [
     {
-      title: '編輯區與點字輸入模式（對齊亮點 BRITE）',
+      title: '編輯區與點字輸入模式',
       rows: [
         ['F6 / Ctrl+Tab', '切換點字編輯區 / 文字編輯區'],
         [`${alt}+4`, '廣東話點字模式（支援中英數自動混排）'],
@@ -1174,10 +1174,10 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
       ],
     },
     {
-      title: '5. 專案檔 .bxb、舊版亮點 .brt 與多格式匯入匯出',
+      title: '5. 專案檔 .bxb 與多格式檔案匯入匯出',
       items: [
-        '支援開啟 .bxb（本工具專案檔）、舊版亮點 .brt、Word (.docx)、.rtf、格式化點字 (.brf)、Unicode 點字 (.brl) 及純文字 (.txt，自動偵測 UTF-8 / UTF-16 / Big5-HKSCS)。',
-        '為保護舊檔，開啟舊版亮點 .brt 檔後，按儲存一律會另存為新版 .bxb 專案檔，不會覆蓋或損壞原有 .brt 檔案。',
+        '支援開啟 .bxb（本工具專案檔）、.brt 點字檔、Word (.docx)、.rtf、格式化點字 (.brf)、Unicode 點字 (.brl) 及純文字 (.txt，自動偵測 UTF-8 / UTF-16 / Big5-HKSCS)。',
+        '為保護原有檔案，開啟 .brt 等其他格式檔案後，按儲存一律會另存為 .bxb 專案檔，不會覆蓋或損壞原有檔案。',
         '透過「檔案(F)」選單亦可隨時匯出格式化點字 (.brf)、Unicode 點字 (.brl) 或明眼純文字 (.txt)。',
       ],
     },
@@ -1261,7 +1261,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
           <div className="card-box">
             <strong>歡迎使用點心點譯工具（Dimsum Braille Translator）</strong>
             <p style={{ margin: 0, fontSize: 13.5 }}>
-              本工具由 <strong>Dimsum Group</strong> 開發與維護，與同團隊的點心粵語點字輸入法共享核心粵語點字字庫，並完整延續亮點（BRITE）操作習慣，專為香港視障人士、點字轉譯員、教師及開發者設計。
+              本工具由 <strong>Dimsum Group</strong> 獨立開發與維護，與同團隊的點心粵語點字輸入法共享核心粵語點字字庫，專為香港視障人士、點字轉譯員、教師及開發者打造。
             </p>
           </div>
           {guideSections.map((sec) => (
@@ -1350,7 +1350,7 @@ export function AboutModal({
             <span className="doc-title-badge">Dimsum Group 開發</span>
           </div>
           <p style={{ margin: '4px 0 0', fontSize: 13.5 }}>
-            由 <strong>Dimsum Group</strong> 團隊設計、開發及持續維護。本工具與同團隊開發的「點心粵語點字輸入法」一脈相承，共享同一套經香港視障社群反覆校對的粵語點字核心字庫，致力為香港視障人士提供免費、開源、跨平台且高無障礙相容的點字編輯與轉譯體驗。
+            由 <strong>Dimsum Group</strong> 團隊獨立設計、開發及持續維護。本工具與同團隊開發的「點心粵語點字輸入法」一脈相承，共享同一套經香港視障社群反覆校對的粵語點字核心字庫，致力為香港視障人士提供免費、開源、跨平台且高無障礙相容的點字編輯與轉譯體驗。
           </p>
         </div>
 
@@ -1364,7 +1364,7 @@ export function AboutModal({
             <li>
               官方 liblouis 英文／電腦點字引擎：v{liblouisWasmVersion || versions?.englishVersion || '載入中'}（UEB 1/2 級、US 1/2 級、Comp6、Comp8）
             </li>
-            <li>專案檔格式：點心點譯專案檔（<code>.bxb</code>，相容開啟舊版亮點 <code>.brt</code>）</li>
+            <li>專案檔格式：點心點譯專案檔（<code>.bxb</code>，亦支援匯入 <code>.brt</code> 點字檔）</li>
           </ul>
         </div>
 

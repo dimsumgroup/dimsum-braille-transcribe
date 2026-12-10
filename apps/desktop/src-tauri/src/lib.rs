@@ -45,7 +45,7 @@ fn open_document_file(app: AppHandle) -> Result<Option<OpenedFilePayload>, Strin
             &["bxb", "brt", "brf", "brl", "docx", "rtf", "txt"],
         )
         .add_filter("點心點譯專案檔 (*.bxb)", &["bxb"])
-        .add_filter("亮點舊版專案檔 (*.brt)", &["brt"])
+        .add_filter("點字檔案 (*.brt)", &["brt"])
         .add_filter("格式化點字 (*.brf)", &["brf"])
         .add_filter("Unicode 點字 (*.brl)", &["brl"])
         .add_filter("文字與文件 (*.docx;*.rtf;*.txt)", &["docx", "rtf", "txt"])

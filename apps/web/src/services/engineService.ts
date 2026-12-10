@@ -243,7 +243,7 @@ export class BrailleEngineService {
       this.setDocumentCustomDict([]);
       return {
         doc,
-        notice: `已匯入舊版亮點檔 ${filename}（共 ${doc.paragraphs.length} 段）；儲存時將自動轉存為 .bxb 專案檔。`,
+        notice: `已匯入 .brt 點字檔 ${filename}（共 ${doc.paragraphs.length} 段）；儲存時將自動轉存為 .bxb 專案檔。`,
       };
     }
 

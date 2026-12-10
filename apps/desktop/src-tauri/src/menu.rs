@@ -72,7 +72,7 @@ pub fn build_native_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R
             Some("CmdOrCtrl+P"),
         )?)
         .separator()
-        .item(&PredefinedMenuItem::quit(app, Some("結束點心點譯工具"))?)
+        .item(&m(app, "file:quit", "結束點心點譯工具", Some("CmdOrCtrl+Q"))?)
         .build()?;
 
     // 2. 編輯 (Edit) — includes PredefinedMenuItem clipboard for native Windows/macOS editing
@@ -175,7 +175,7 @@ pub fn build_native_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R
             .item(&PredefinedMenuItem::hide_others(app, Some("隱藏其他"))?)
             .item(&PredefinedMenuItem::show_all(app, Some("顯示全部"))?)
             .separator()
-            .item(&PredefinedMenuItem::quit(app, Some("結束點心點譯工具"))?)
+            .item(&m(app, "file:quit", "結束點心點譯工具", Some("CmdOrCtrl+Q"))?)
             .build()?;
         builder = builder.item(&app_menu);
     }

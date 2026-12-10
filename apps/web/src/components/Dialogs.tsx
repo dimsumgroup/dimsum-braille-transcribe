@@ -1433,3 +1433,68 @@ export function AboutModal({
     </AccessibleModal>
   );
 }
+
+/* ==================== 10. Unsaved Changes Confirmation Dialog ==================== */
+
+export type UnsavedActionIntent = 'close' | 'new' | 'open';
+
+interface UnsavedChangesModalProps {
+  docTitle: string;
+  intent: UnsavedActionIntent;
+  saving: boolean;
+  onSaveAndContinue: () => void;
+  onDiscardAndContinue: () => void;
+  onCancel: () => void;
+}
+
+export function UnsavedChangesModal({
+  docTitle,
+  intent,
+  saving,
+  onSaveAndContinue,
+  onDiscardAndContinue,
+  onCancel,
+}: UnsavedChangesModalProps) {
+  const displayName = `${(docTitle || '未命名文件').replace(/\.(bxb|brt)$/i, '')}.bxb`;
+  const actionLabel =
+    intent === 'close' ? '離開程式' : intent === 'new' ? '建立新檔案' : '開啟其他檔案';
+
+  return (
+    <AccessibleModal
+      title="尚未儲存的變更"
+      onClose={onCancel}
+      footer={
+        <>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={saving}
+            onClick={onSaveAndContinue}
+          >
+            {saving ? '儲存中…' : `儲存並${actionLabel}`}
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            disabled={saving}
+            onClick={onDiscardAndContinue}
+          >
+            不儲存直接{actionLabel}
+          </button>
+          <button type="button" className="btn" disabled={saving} onClick={onCancel}>
+            取消
+          </button>
+        </>
+      }
+    >
+      <div role="document" tabIndex={0} aria-label="尚未儲存變更提示內容">
+        <p style={{ margin: '4px 0 8px', fontSize: 15 }}>
+          專案檔「<strong>{displayName}</strong>」有尚未儲存的修改。是否要在{actionLabel}前先儲存？
+        </p>
+        <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-muted)' }}>
+          若選擇「不儲存」，剛才所做的文字或點字修改將會遺失。按 <code>Esc</code> 可取消並返回編輯區。
+        </p>
+      </div>
+    </AccessibleModal>
+  );
+}

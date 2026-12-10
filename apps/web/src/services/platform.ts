@@ -17,6 +17,8 @@ declare global {
       invoke: TauriInvoke;
     };
     __dimsumMenuAction?: (menuId: string) => void;
+    __dimsumRequestClose?: () => void;
+    __dimsumOpenPendingFile?: () => void;
   }
 }
 
@@ -33,7 +35,7 @@ export interface DesktopAppUpdateInfo {
   notes?: string;
 }
 
-export const APP_VERSION = '0.1.6';
+export const APP_VERSION = '0.1.7';
 
 /** Official Dimsum Group website (hub for Dimsum Braille IME, Dimsum Braille Transcribe, etc.). */
 export const OFFICIAL_WEBSITE_URL = 'https://www.dimsumbrl.work/';
@@ -46,8 +48,38 @@ export const DESKTOP_DOWNLOAD_URL =
 export const DEFAULT_REMOTE_MANIFEST_URL =
   'https://transcribe.dimsumbrl.work/tables-manifest.json';
 
+/** Extract the bare filename from a Windows (`\`) or POSIX (`/`) file path. */
+export function extractFileName(filePath: string): string {
+  const cleaned = filePath.trim().replace(/[\\/]+$/, '');
+  const idx = Math.max(cleaned.lastIndexOf('/'), cleaned.lastIndexOf('\\'));
+  return idx >= 0 ? cleaned.slice(idx + 1) : cleaned;
+}
+
+/** Strip a known document extension (`.bxb`, `.brt`, `.brf`, `.brl`, `.docx`, `.rtf`, `.txt`) for display title. */
+export function stripDocumentExtension(fileName: string): string {
+  const bare = extractFileName(fileName);
+  const stripped = bare.replace(/\.(bxb|brt|brf|brl|docx|rtf|txt)$/i, '').trim();
+  return stripped || '未命名文件';
+}
+
 export function isTauriDesktop(): boolean {
   return typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__?.invoke);
+}
+
+/** Sync current dirty state to Tauri Rust backend so window close can prompt to save unsaved changes. */
+export async function syncDesktopUnsavedChanges(dirty: boolean): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    await tauriInvoke<void>('set_unsaved_changes', { dirty });
+  } catch {
+    // ignore if unavailable
+  }
+}
+
+/** Force-exit Desktop app after user confirms Save & Quit or Discard & Quit. */
+export async function forceCloseDesktopApp(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  await tauriInvoke<void>('force_close_app');
 }
 
 /** Open an external https:// URL cleanly in both Web and Tauri Desktop (system default browser). */

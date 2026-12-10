@@ -7,9 +7,10 @@ pub mod updater;
 
 use serde::Serialize;
 use std::fs;
-use std::path::PathBuf;
-use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex};
+use tauri::{AppHandle, Manager, State, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
 
@@ -19,6 +20,12 @@ use updater::DesktopAppUpdateInfo;
 #[derive(Default)]
 struct StartupFileState {
     pending_path: Mutex<Option<PathBuf>>,
+}
+
+#[derive(Default)]
+struct AppCloseState {
+    has_unsaved: AtomicBool,
+    allow_close: AtomicBool,
 }
 
 #[derive(Debug, Serialize)]
@@ -34,9 +41,22 @@ fn file_path_to_pathbuf(fp: FilePath) -> Result<PathBuf, String> {
         .map_err(|_| "僅支援讀取或儲存本機檔案系統路徑".to_string())
 }
 
+fn is_supported_doc_path(p: &Path) -> bool {
+    p.exists()
+        && matches!(
+            p.extension()
+                .and_then(|s| s.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .as_deref(),
+            Some("bxb" | "brt" | "brf" | "brl" | "docx" | "rtf" | "txt")
+        )
+}
+
+/// Async non-blocking Open File dialog (runs off the main Win32 UI thread so NVDA/JAWS/VoiceOver
+/// stay immediately responsive and never freeze while the OS dialog initializes).
 #[tauri::command]
-fn open_document_file(app: AppHandle) -> Result<Option<OpenedFilePayload>, String> {
-    let picked = app
+async fn open_document_file(app: AppHandle) -> Result<Option<OpenedFilePayload>, String> {
+    let mut builder = app
         .dialog()
         .file()
         .set_title("開啟點字或文字檔案")
@@ -48,15 +68,34 @@ fn open_document_file(app: AppHandle) -> Result<Option<OpenedFilePayload>, Strin
         .add_filter("點字檔案 (*.brt)", &["brt"])
         .add_filter("格式化點字 (*.brf)", &["brf"])
         .add_filter("Unicode 點字 (*.brl)", &["brl"])
-        .add_filter("文字與文件 (*.docx;*.rtf;*.txt)", &["docx", "rtf", "txt"])
-        .blocking_pick_file();
+        .add_filter("文字與文件 (*.docx;*.rtf;*.txt)", &["docx", "rtf", "txt"]);
+
+    if let Some(win) = app.get_webview_window("main") {
+        builder = builder.set_parent(&win);
+    }
+
+    let (tx, rx) = mpsc::channel();
+    builder.pick_file(move |picked| {
+        let _ = tx.send(picked);
+    });
+
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| format!("開啟檔案對話框失敗：{}", e))?;
 
     let Some(file_path) = picked else {
         return Ok(None);
     };
 
     let path = file_path_to_pathbuf(file_path)?;
-    let data = fs::read(&path).map_err(|e| format!("讀取檔案失敗：{}", e))?;
+    let data = tauri::async_runtime::spawn_blocking({
+        let p = path.clone();
+        move || fs::read(&p)
+    })
+    .await
+    .map_err(|e| format!("讀取檔案執行緒錯誤：{}", e))?
+    .map_err(|e| format!("讀取檔案失敗：{}", e))?;
+
     let name = path
         .file_name()
         .and_then(|s| s.to_str())
@@ -95,8 +134,10 @@ fn take_startup_file(state: State<'_, StartupFileState>) -> Result<Option<Opened
     }))
 }
 
+/// Async non-blocking Save File dialog (runs off the main Win32 UI thread so NVDA/JAWS/VoiceOver
+/// announce the Save dialog immediately without going mute).
 #[tauri::command]
-fn save_binary_file(
+async fn save_binary_file(
     app: AppHandle,
     default_name: String,
     filter_name: String,
@@ -114,12 +155,32 @@ fn save_binary_file(
         builder = builder.add_filter(&filter_name, &ext_refs);
     }
 
-    let Some(file_path) = builder.blocking_save_file() else {
+    if let Some(win) = app.get_webview_window("main") {
+        builder = builder.set_parent(&win);
+    }
+
+    let (tx, rx) = mpsc::channel();
+    builder.save_file(move |saved_path| {
+        let _ = tx.send(saved_path);
+    });
+
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| format!("開啟儲存對話框失敗：{}", e))?;
+
+    let Some(file_path) = picked else {
         return Ok(None);
     };
 
     let path = file_path_to_pathbuf(file_path)?;
-    fs::write(&path, &data).map_err(|e| format!("儲存檔案失敗：{}", e))?;
+    tauri::async_runtime::spawn_blocking({
+        let p = path.clone();
+        move || fs::write(&p, &data)
+    })
+    .await
+    .map_err(|e| format!("儲存檔案執行緒錯誤：{}", e))?
+    .map_err(|e| format!("儲存檔案失敗：{}", e))?;
+
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
@@ -135,9 +196,21 @@ fn write_binary_path(path: String, data: Vec<u8>) -> Result<(), String> {
         .unwrap_or("")
         .to_ascii_lowercase();
     if ext != "bxb" {
-        return Err("快速儲存僅允許寫入 .bxb 專案檔（舊版 .brt 必須另存為 .bxb）".to_string());
+        return Err("快速儲存僅允許寫入 .bxb 專案檔（.brt 必須另存為 .bxb）".to_string());
     }
     fs::write(&target, &data).map_err(|e| format!("寫入 .bxb 檔案失敗：{}", e))
+}
+
+#[tauri::command]
+fn set_unsaved_changes(dirty: bool, state: State<'_, AppCloseState>) {
+    state.has_unsaved.store(dirty, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn force_close_app(app: AppHandle, state: State<'_, AppCloseState>) {
+    state.has_unsaved.store(false, Ordering::SeqCst);
+    state.allow_close.store(true, Ordering::SeqCst);
+    app.exit(0);
 }
 
 #[tauri::command]
@@ -220,13 +293,7 @@ fn find_startup_file_from_args() -> Option<PathBuf> {
     std::env::args_os()
         .skip(1)
         .map(PathBuf::from)
-        .find(|p| {
-            p.exists()
-                && matches!(
-                    p.extension().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
-                    Some("bxb" | "brt" | "brf" | "brl" | "docx" | "rtf" | "txt")
-                )
-        })
+        .find(|p| is_supported_doc_path(p))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -235,19 +302,38 @@ pub fn run() {
         pending_path: Mutex::new(find_startup_file_from_args()),
     };
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(startup_state)
+        .manage(AppCloseState::default())
         .menu(|handle| menu::build_native_menu(handle))
         .on_menu_event(|app, event| {
             menu::dispatch_menu_event(app, event.id().as_ref());
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let close_state = window.state::<AppCloseState>();
+                if close_state.has_unsaved.load(Ordering::SeqCst)
+                    && !close_state.allow_close.load(Ordering::SeqCst)
+                {
+                    api.prevent_close();
+                    if let Some(webview_win) = window.app_handle().get_webview_window(window.label())
+                    {
+                        let _ = webview_win.eval(
+                            "if (typeof window.__dimsumRequestClose === 'function') { window.__dimsumRequestClose(); }",
+                        );
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             open_document_file,
             take_startup_file,
             save_binary_file,
             write_binary_path,
+            set_unsaved_changes,
+            force_close_app,
             list_printers,
             print_raw_braille,
             read_cached_table,
@@ -258,6 +344,27 @@ pub fn run() {
             open_external_url,
             open_native_menu,
         ])
-        .run(tauri::generate_context!())
-        .expect("啟動點心點譯工具桌面版時發生錯誤");
+        .build(tauri::generate_context!())
+        .expect("建立點心點譯工具桌面版時發生錯誤");
+
+    app.run(|_app_handle, _event| {
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+        if let tauri::RunEvent::Opened { urls } = _event {
+            for url in urls {
+                if let Ok(path) = url.to_file_path() {
+                    if is_supported_doc_path(&path) {
+                        if let Ok(mut guard) = _app_handle.state::<StartupFileState>().pending_path.lock() {
+                            *guard = Some(path);
+                        }
+                        if let Some(win) = _app_handle.get_webview_window("main") {
+                            let _ = win.eval(
+                                "if (typeof window.__dimsumOpenPendingFile === 'function') { window.__dimsumOpenPendingFile(); }",
+                            );
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    });
 }

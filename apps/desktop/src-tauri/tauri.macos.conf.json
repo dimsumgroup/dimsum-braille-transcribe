@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": ["bxb"],
+        "name": "點心點譯工具專案檔",
+        "description": "點心點譯工具雙向點字專案檔 (.bxb)",
+        "mimeType": "application/vnd.dimsum.bxb+gzip",
+        "role": "Editor"
+      },
+      {
+        "ext": ["brt"],
+        "name": "點字檔案 (BRT)",
+        "description": "支援匯入之 .brt 點字檔案（儲存時將轉存為 .bxb）",
+        "mimeType": "application/x-brt",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["brf"],
+        "name": "格式化點字檔 (BRF)",
+        "description": "Braille Ready Format 格式化點字檔",
+        "mimeType": "text/plain",
+        "role": "Editor"
+      },
+      {
+        "ext": ["brl"],
+        "name": "Unicode 點字檔 (BRL)",
+        "description": "Unicode 點字檔案 (.brl)",
+        "mimeType": "text/plain",
+        "role": "Editor"
+      }
+    ]
+  }
+}

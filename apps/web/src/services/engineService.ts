@@ -234,8 +234,13 @@ export class BrailleEngineService {
 
     if (ext === 'bxb') {
       const doc = decodeBxb(bytes);
+      const cleanName = filename.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? filename;
+      const realTitle = cleanName.replace(/\.bxb$/i, '').trim();
+      if (realTitle) {
+        doc.metadata = { ...doc.metadata, title: realTitle };
+      }
       this.setDocumentCustomDict(doc.customDict);
-      return { doc, notice: `已開啟點心專案檔 ${filename}` };
+      return { doc, notice: `已開啟點心專案檔 ${cleanName}` };
     }
 
     if (ext === 'brt') {

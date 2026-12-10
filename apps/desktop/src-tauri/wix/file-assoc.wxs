@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="DimsumFileAssociations" Guid="D8B4E1A2-7F3C-4B9E-A512-9C0F3E8B41D6" Win64="yes">
+        <!-- .bxb: Default file association + OpenWithProgids (non-advertised ASCII ProgID for Windows 10/11) -->
+        <RegistryKey Root="HKLM" Key="Software\Classes\.bxb">
+          <RegistryValue Type="string" Value="DimsumBrailleTranscribe.bxb" KeyPath="yes" />
+          <RegistryValue Type="string" Name="Content Type" Value="application/vnd.dimsum.bxb+gzip" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\.bxb\OpenWithProgids">
+          <RegistryValue Type="string" Name="DimsumBrailleTranscribe.bxb" Value="" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.bxb">
+          <RegistryValue Type="string" Value="點心點譯工具專案檔 (.bxb)" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.bxb\DefaultIcon">
+          <RegistryValue Type="string" Value="&quot;[!Path]&quot;,0" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.bxb\shell\open">
+          <RegistryValue Type="string" Value="以點心點譯工具開啟" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.bxb\shell\open\command">
+          <RegistryValue Type="string" Value="&quot;[!Path]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+
+        <!-- Register OpenWithProgids for .brt, .brf, .brl so users can open them via Explorer Open With -->
+        <RegistryKey Root="HKLM" Key="Software\Classes\.brt\OpenWithProgids">
+          <RegistryValue Type="string" Name="DimsumBrailleTranscribe.brt" Value="" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.brt">
+          <RegistryValue Type="string" Value="點字檔案 (.brt)" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.brt\DefaultIcon">
+          <RegistryValue Type="string" Value="&quot;[!Path]&quot;,0" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.brt\shell\open\command">
+          <RegistryValue Type="string" Value="&quot;[!Path]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+
+        <RegistryKey Root="HKLM" Key="Software\Classes\.brf\OpenWithProgids">
+          <RegistryValue Type="string" Name="DimsumBrailleTranscribe.brf" Value="" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.brf">
+          <RegistryValue Type="string" Value="格式化點字檔 (.brf)" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.brf\DefaultIcon">
+          <RegistryValue Type="string" Value="&quot;[!Path]&quot;,0" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.brf\shell\open\command">
+          <RegistryValue Type="string" Value="&quot;[!Path]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+
+        <RegistryKey Root="HKLM" Key="Software\Classes\.brl\OpenWithProgids">
+          <RegistryValue Type="string" Name="DimsumBrailleTranscribe.brl" Value="" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.brl">
+          <RegistryValue Type="string" Value="Unicode 點字檔 (.brl)" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.brl\DefaultIcon">
+          <RegistryValue Type="string" Value="&quot;[!Path]&quot;,0" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.brl\shell\open\command">
+          <RegistryValue Type="string" Value="&quot;[!Path]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+
+        <!-- Register Applications entry for Explorer "Open With" list -->
+        <RegistryKey Root="HKLM" Key="Software\Classes\Applications\dimsum-braille-transcribe.exe">
+          <RegistryValue Type="string" Name="FriendlyAppName" Value="Dimsum Braille Transcribe - 點心點譯工具" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\Applications\dimsum-braille-transcribe.exe\shell\open\command">
+          <RegistryValue Type="string" Value="&quot;[!Path]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\Applications\dimsum-braille-transcribe.exe\SupportedTypes">
+          <RegistryValue Type="string" Name=".bxb" Value="" />
+          <RegistryValue Type="string" Name=".brt" Value="" />
+          <RegistryValue Type="string" Name=".brf" Value="" />
+          <RegistryValue Type="string" Name=".brl" Value="" />
+        </RegistryKey>
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

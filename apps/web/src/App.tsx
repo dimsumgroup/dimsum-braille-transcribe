@@ -40,7 +40,9 @@ import {
   LayoutModal,
   ManualTranslateModal,
   PrintPreviewModal,
+  UnsavedChangesModal,
   UpdatesModal,
+  type UnsavedActionIntent,
 } from './components/Dialogs';
 import { MenuBar, type MenuGroup } from './components/MenuBar';
 import { usePerkinsInput } from './hooks/usePerkinsInput';
@@ -50,12 +52,16 @@ import {
   DESKTOP_DOWNLOAD_URL,
   OFFICIAL_WEBSITE_URL,
   checkDesktopAppUpdate,
+  extractFileName,
+  forceCloseDesktopApp,
   isMacPlatform,
   isTauriDesktop,
   openDesktopFileDialog,
   openDesktopNativeMenu,
   openExternalUrl,
   saveBytesFile,
+  stripDocumentExtension,
+  syncDesktopUnsavedChanges,
   takeDesktopStartupFile,
   writeDesktopPath,
   type DesktopAppUpdateInfo,
@@ -76,7 +82,8 @@ type ActiveDialog =
   | 'updates'
   | 'help'
   | 'shortcuts'
-  | 'about';
+  | 'about'
+  | 'unsaved';
 
 function getLineAndCol(value: string, offset: number): { paraIdx: number; colOffset: number } {
   const safe = Math.max(0, Math.min(offset, value.length));
@@ -148,10 +155,12 @@ export function App() {
   const [activePhraseIdx, setActivePhraseIdx] = useState(0);
   const [selectionMark, setSelectionMark] = useState<number | null>(null);
 
-  // Find/Replace state
+  // Find/Replace & Modal state
   const [findQuery, setFindQuery] = useState('');
   const [replaceText, setReplaceText] = useState('');
   const [activeDialog, setActiveDialog] = useState<ActiveDialog>(null);
+  const [unsavedIntent, setUnsavedIntent] = useState<UnsavedActionIntent>('close');
+  const [savingBeforeLeave, setSavingBeforeLeave] = useState(false);
   const [userCustomDict, setUserCustomDict] = useState<CustomDictEntry[]>([]);
   const [startupTableCheck, setStartupTableCheck] = useState<TableUpdateCheckResult | null>(null);
   const [startupAppUpdate, setStartupAppUpdate] = useState<DesktopAppUpdateInfo | null>(null);
@@ -160,10 +169,11 @@ export function App() {
   const [liveMessage, setLiveMessage] = useState('');
   const announceSeqRef = useRef(0);
 
-  // Refs for editors & file input
+  // Refs for editors, file input & dialog re-entrancy guard
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const brailleAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isFileDialogOpenRef = useRef(false);
 
   // CJK IME composition state (prevents React controlled updates from aborting Chinese IME composition)
   const isTextComposingRef = useRef(false);
@@ -578,9 +588,28 @@ export function App() {
     announce(!cur ? `已於第 ${activeParaIdx + 1} 段前插入分頁` : `已取消第 ${activeParaIdx + 1} 段前分頁`);
   }, [doc.paragraphs, activeParaIdx, commitDocument, announce]);
 
+  // --- Sync document title, Desktop dirty close guard, and Web beforeunload ---
+  useEffect(() => {
+    const cleanTitle = (doc.metadata.title || '未命名文件').replace(/\.(bxb|brt)$/i, '');
+    document.title = `${cleanTitle}.bxb${dirty ? ' *' : ''} — 點心點譯工具`;
+  }, [doc.metadata.title, dirty]);
+
+  useEffect(() => {
+    if (desktop) {
+      void syncDesktopUnsavedChanges(dirty);
+      return;
+    }
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [desktop, dirty]);
+
   // --- File Operations (.bxb save ONLY; open .bxb/.brt/.brf/.txt/.docx/.rtf) ---
-  const handleNewFile = useCallback(() => {
-    if (dirty && !window.confirm('目前文件尚未儲存，確定要開新檔案嗎？')) return;
+  const doNewFile = useCallback(() => {
     const fresh = createEmptyDocument('未命名文件');
     engineService.setDocumentCustomDict([]);
     clearEditorDrafts();
@@ -592,7 +621,17 @@ export function App() {
     setActiveParaIdx(0);
     setActivePhraseIdx(0);
     announce('已建立新的點心點譯專案檔 (.bxb)');
-  }, [dirty, announce, clearEditorDrafts]);
+  }, [announce, clearEditorDrafts]);
+
+  const handleNewFile = useCallback(() => {
+    if (dirty) {
+      setUnsavedIntent('new');
+      setActiveDialog('unsaved');
+      announce('目前文件有尚未儲存的修改，請選擇是否儲存後再建立新檔案');
+      return;
+    }
+    doNewFile();
+  }, [dirty, doNewFile, announce]);
 
   const loadImportedBytes = useCallback(
     (bytes: Uint8Array, filename: string, filePath?: string) => {
@@ -623,11 +662,10 @@ export function App() {
     [brailleMode, englishSubMode, announce, clearEditorDrafts],
   );
 
-  // If Desktop app was launched by double-clicking a .bxb / .brt / .brf file, load it once ready
+  // If Desktop app was launched or reopened by double-clicking a .bxb / .brt / .brf file, load it once ready
   const startupFileLoadedRef = useRef(false);
-  useEffect(() => {
-    if (!desktop || !engineReady || startupFileLoadedRef.current) return;
-    startupFileLoadedRef.current = true;
+  const consumePendingDesktopFile = useCallback(() => {
+    if (!desktop || !engineReady) return;
     takeDesktopStartupFile()
       .then((file) => {
         if (file) {
@@ -635,20 +673,56 @@ export function App() {
         }
       })
       .catch(() => {
-        // ignore if no startup file
+        // ignore if no pending file
       });
   }, [desktop, engineReady, loadImportedBytes]);
 
-  const handleOpenFile = useCallback(async () => {
+  useEffect(() => {
+    if (!desktop || !engineReady) return;
+    if (!startupFileLoadedRef.current) {
+      startupFileLoadedRef.current = true;
+      consumePendingDesktopFile();
+    }
+    window.__dimsumOpenPendingFile = consumePendingDesktopFile;
+    return () => {
+      delete window.__dimsumOpenPendingFile;
+    };
+  }, [desktop, engineReady, consumePendingDesktopFile]);
+
+  const doOpenFile = useCallback(async () => {
     if (desktop) {
-      const picked = await openDesktopFileDialog();
-      if (picked) {
-        loadImportedBytes(picked.bytes, picked.name, picked.path);
+      if (isFileDialogOpenRef.current) return;
+      isFileDialogOpenRef.current = true;
+      try {
+        const picked = await openDesktopFileDialog();
+        if (picked) {
+          loadImportedBytes(picked.bytes, picked.name, picked.path);
+        }
+      } catch (err) {
+        announce(`開啟檔案失敗：${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        isFileDialogOpenRef.current = false;
+        requestAnimationFrame(() => {
+          if (!document.querySelector('[role="dialog"]')) {
+            const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+            el?.focus();
+          }
+        });
       }
       return;
     }
     fileInputRef.current?.click();
-  }, [desktop, loadImportedBytes]);
+  }, [desktop, loadImportedBytes, activePane, announce]);
+
+  const handleOpenFile = useCallback(async () => {
+    if (dirty) {
+      setUnsavedIntent('open');
+      setActiveDialog('unsaved');
+      announce('目前文件有尚未儲存的修改，請選擇是否儲存後再開啟其他檔案');
+      return;
+    }
+    await doOpenFile();
+  }, [dirty, doOpenFile, announce]);
 
   const handleWebFileInput = useCallback(
     async (e: ChangeEvent<HTMLInputElement>) => {
@@ -673,80 +747,191 @@ export function App() {
   );
 
   const handleSaveBxb = useCallback(
-    async (saveAs = false) => {
-      const bytes = encodeBxb(doc);
-      const baseTitle = (doc.metadata.title || '未命名文件').replace(/\.(bxb|brt)$/i, '');
+    async (saveAs = false): Promise<boolean> => {
+      const baseTitle = stripDocumentExtension(doc.metadata.title || '未命名文件');
       const suggestedName = `${baseTitle}.bxb`;
 
       try {
         // Quick save directly to existing `.bxb` path on Desktop
         if (desktop && !saveAs && currentBxbPath && currentBxbPath.toLowerCase().endsWith('.bxb')) {
-          await writeDesktopPath(currentBxbPath, bytes);
+          const realFileName = extractFileName(currentBxbPath);
+          const realTitle = stripDocumentExtension(realFileName);
+          const updatedDoc: BxbDocument = {
+            ...doc,
+            metadata: {
+              ...doc.metadata,
+              title: realTitle,
+              updatedAt: new Date().toISOString(),
+            },
+          };
+          await writeDesktopPath(currentBxbPath, encodeBxb(updatedDoc));
+          setDoc(updatedDoc);
           setDirty(false);
-          announce(`已儲存專案檔 ${suggestedName}`);
-          return;
+          announce(`已儲存專案檔 ${realFileName}`);
+          return true;
         }
 
-        const res = await saveBytesFile(
-          bytes,
-          suggestedName,
-          BXB_MIME_TYPE,
-          '點心點譯專案檔 (.bxb)',
-          ['bxb'],
-        );
-        if (res.saved) {
-          if (res.path && res.path.toLowerCase().endsWith('.bxb')) {
+        if (isFileDialogOpenRef.current) return false;
+        isFileDialogOpenRef.current = true;
+        try {
+          const bytes = encodeBxb(doc);
+          const res = await saveBytesFile(
+            bytes,
+            suggestedName,
+            BXB_MIME_TYPE,
+            '點心點譯專案檔 (.bxb)',
+            ['bxb'],
+          );
+          if (!res.saved) return false;
+
+          const savedFileName = res.path ? extractFileName(res.path) : suggestedName;
+          const savedTitle = stripDocumentExtension(savedFileName);
+          const updatedDoc: BxbDocument = {
+            ...doc,
+            metadata: {
+              ...doc.metadata,
+              title: savedTitle,
+              updatedAt: new Date().toISOString(),
+            },
+          };
+
+          if (desktop && res.path && res.path.toLowerCase().endsWith('.bxb')) {
             setCurrentBxbPath(res.path);
+            if (savedTitle !== baseTitle) {
+              // Persist the actual user-chosen title inside the saved `.bxb` metadata
+              await writeDesktopPath(res.path, encodeBxb(updatedDoc));
+            }
           }
+          setDoc(updatedDoc);
           setDirty(false);
-          announce(`已儲存點心專案檔 ${suggestedName}`);
+          announce(`已儲存點心專案檔 ${savedFileName}`);
+          return true;
+        } finally {
+          isFileDialogOpenRef.current = false;
+          requestAnimationFrame(() => {
+            if (!document.querySelector('[role="dialog"]')) {
+              const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+              el?.focus();
+            }
+          });
         }
       } catch (err) {
         const msg = `儲存 .bxb 失敗：${err instanceof Error ? err.message : String(err)}`;
         announce(msg);
+        return false;
       }
     },
-    [doc, desktop, currentBxbPath, announce],
+    [doc, desktop, currentBxbPath, activePane, announce],
   );
 
+  const handleRequestClose = useCallback(() => {
+    if (!desktop) return;
+    if (dirty) {
+      setUnsavedIntent('close');
+      setActiveDialog('unsaved');
+      announce('目前文件有尚未儲存的修改，請選擇是否儲存後再離開程式');
+      return;
+    }
+    void forceCloseDesktopApp();
+  }, [desktop, dirty, announce]);
+
+  useEffect(() => {
+    if (!desktop) return;
+    window.__dimsumRequestClose = handleRequestClose;
+    return () => {
+      delete window.__dimsumRequestClose;
+    };
+  }, [desktop, handleRequestClose]);
+
   const handleExportBrf = useCallback(async () => {
-    const bytes = exportBrf(doc, { uppercase: true, lineEnding: '\r\n', useFormFeed: true });
-    const baseTitle = (doc.metadata.title || '未命名文件').replace(/\.[^.]+$/, '');
-    const res = await saveBytesFile(
-      bytes,
-      `${baseTitle}.brf`,
-      'text/plain;charset=ascii',
-      '格式化點字 (.brf)',
-      ['brf'],
-    );
-    if (res.saved) announce(`已匯出格式化點字 ${baseTitle}.brf`);
-  }, [doc, announce]);
+    if (desktop && isFileDialogOpenRef.current) return;
+    if (desktop) isFileDialogOpenRef.current = true;
+    try {
+      const bytes = exportBrf(doc, { uppercase: true, lineEnding: '\r\n', useFormFeed: true });
+      const baseTitle = stripDocumentExtension(doc.metadata.title || '未命名文件');
+      const res = await saveBytesFile(
+        bytes,
+        `${baseTitle}.brf`,
+        'text/plain;charset=ascii',
+        '格式化點字 (.brf)',
+        ['brf'],
+      );
+      if (res.saved) {
+        const savedName = res.path ? extractFileName(res.path) : `${baseTitle}.brf`;
+        announce(`已匯出格式化點字 ${savedName}`);
+      }
+    } finally {
+      if (desktop) {
+        isFileDialogOpenRef.current = false;
+        requestAnimationFrame(() => {
+          if (!document.querySelector('[role="dialog"]')) {
+            const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+            el?.focus();
+          }
+        });
+      }
+    }
+  }, [doc, desktop, activePane, announce]);
 
   const handleExportUnicodeBrailleTxt = useCallback(async () => {
-    const bytes = exportUnicodeBrailleText(doc, false);
-    const baseTitle = (doc.metadata.title || '未命名文件').replace(/\.[^.]+$/, '');
-    const res = await saveBytesFile(
-      bytes,
-      `${baseTitle}.brl`,
-      'text/plain;charset=utf-8',
-      'Unicode 點字 (.brl)',
-      ['brl'],
-    );
-    if (res.saved) announce(`已匯出 Unicode 點字 ${baseTitle}.brl`);
-  }, [doc, announce]);
+    if (desktop && isFileDialogOpenRef.current) return;
+    if (desktop) isFileDialogOpenRef.current = true;
+    try {
+      const bytes = exportUnicodeBrailleText(doc, false);
+      const baseTitle = stripDocumentExtension(doc.metadata.title || '未命名文件');
+      const res = await saveBytesFile(
+        bytes,
+        `${baseTitle}.brl`,
+        'text/plain;charset=utf-8',
+        'Unicode 點字 (.brl)',
+        ['brl'],
+      );
+      if (res.saved) {
+        const savedName = res.path ? extractFileName(res.path) : `${baseTitle}.brl`;
+        announce(`已匯出 Unicode 點字 ${savedName}`);
+      }
+    } finally {
+      if (desktop) {
+        isFileDialogOpenRef.current = false;
+        requestAnimationFrame(() => {
+          if (!document.querySelector('[role="dialog"]')) {
+            const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+            el?.focus();
+          }
+        });
+      }
+    }
+  }, [doc, desktop, activePane, announce]);
 
   const handleExportPlainTxt = useCallback(async () => {
-    const bytes = exportPlainText(doc);
-    const baseTitle = (doc.metadata.title || '未命名文件').replace(/\.[^.]+$/, '');
-    const res = await saveBytesFile(
-      bytes,
-      `${baseTitle}.txt`,
-      'text/plain;charset=utf-8',
-      '純文字檔 (.txt)',
-      ['txt'],
-    );
-    if (res.saved) announce(`已匯出純文字檔 ${baseTitle}.txt`);
-  }, [doc, announce]);
+    if (desktop && isFileDialogOpenRef.current) return;
+    if (desktop) isFileDialogOpenRef.current = true;
+    try {
+      const bytes = exportPlainText(doc);
+      const baseTitle = stripDocumentExtension(doc.metadata.title || '未命名文件');
+      const res = await saveBytesFile(
+        bytes,
+        `${baseTitle}.txt`,
+        'text/plain;charset=utf-8',
+        '純文字檔 (.txt)',
+        ['txt'],
+      );
+      if (res.saved) {
+        const savedName = res.path ? extractFileName(res.path) : `${baseTitle}.txt`;
+        announce(`已匯出純文字檔 ${savedName}`);
+      }
+    } finally {
+      if (desktop) {
+        isFileDialogOpenRef.current = false;
+        requestAnimationFrame(() => {
+          if (!document.querySelector('[role="dialog"]')) {
+            const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+            el?.focus();
+          }
+        });
+      }
+    }
+  }, [doc, desktop, activePane, announce]);
 
   // --- Find / Replace / Go To ---
   const handleFindNext = useCallback(
@@ -1521,6 +1706,9 @@ export function App() {
         case 'file:print':
           setActiveDialog('print');
           break;
+        case 'file:quit':
+          handleRequestClose();
+          break;
         case 'edit:undo':
           handleUndo();
           break;
@@ -1674,6 +1862,7 @@ export function App() {
     handleNewFile,
     handleOpenFile,
     handleSaveBxb,
+    handleRequestClose,
     handleExportBrf,
     handleExportUnicodeBrailleTxt,
     handleExportPlainTxt,
@@ -2319,6 +2508,50 @@ export function App() {
           dictEntryCount={dictEntryCount}
           onOpenGuide={() => setActiveDialog('help')}
           onClose={() => setActiveDialog(null)}
+        />
+      )}
+
+      {activeDialog === 'unsaved' && (
+        <UnsavedChangesModal
+          docTitle={doc.metadata.title}
+          intent={unsavedIntent}
+          saving={savingBeforeLeave}
+          onSaveAndContinue={() => {
+            void (async () => {
+              setSavingBeforeLeave(true);
+              try {
+                const saved = await handleSaveBxb(false);
+                if (!saved) return;
+                setActiveDialog(null);
+                if (unsavedIntent === 'close') {
+                  void forceCloseDesktopApp();
+                } else if (unsavedIntent === 'new') {
+                  doNewFile();
+                } else if (unsavedIntent === 'open') {
+                  void doOpenFile();
+                }
+              } finally {
+                setSavingBeforeLeave(false);
+              }
+            })();
+          }}
+          onDiscardAndContinue={() => {
+            setActiveDialog(null);
+            if (unsavedIntent === 'close') {
+              void forceCloseDesktopApp();
+            } else if (unsavedIntent === 'new') {
+              doNewFile();
+            } else if (unsavedIntent === 'open') {
+              void doOpenFile();
+            }
+          }}
+          onCancel={() => {
+            setActiveDialog(null);
+            requestAnimationFrame(() => {
+              const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+              el?.focus();
+            });
+          }}
         />
       )}
     </div>

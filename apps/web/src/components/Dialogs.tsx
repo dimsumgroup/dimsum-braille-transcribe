@@ -1261,7 +1261,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
           <div className="card-box">
             <strong>歡迎使用點心點譯工具（Dimsum Braille Translator）</strong>
             <p style={{ margin: 0, fontSize: 13.5 }}>
-              本工具由 <strong>Dimsum Group</strong> 獨立開發與維護，與同團隊的點心粵語點字輸入法共享核心粵語點字字庫，專為香港視障人士、點字轉譯員、教師及開發者打造。
+              本工具由 <strong>Dimsum Group</strong> 獨立開發與維護，與同團隊的點心粵語點字輸入法共享核心粵語點字字庫，專為香港視障人士、點字轉譯員、教師及開發者設計。
             </p>
           </div>
           {guideSections.map((sec) => (

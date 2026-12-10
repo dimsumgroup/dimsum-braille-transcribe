@@ -6,7 +6,7 @@
 - **Dimsum Group 官方網站**：<https://www.dimsumbrl.work/>
 - **Windows / macOS 桌面版下載**：<https://github.com/dimsumgroup/dimsum-braille-translator/releases/latest>
 
-> 本工具由 **Dimsum Group** 獨立研發，與同團隊開發的「點心粵語點字輸入法（Dimsum Braille IME）」一脈相承，共享同一套經香港視障社群反覆校對的 **23.5 萬詞香港粵語點字字庫**，並內建官方最新版 **liblouis** 英文及電腦點字引擎，提供專為螢幕閱讀器與點字顯示器打造的跨平台點字編輯體驗。
+> 本工具由 **Dimsum Group** 獨立研發，與同團隊開發的「點心粵語點字輸入法（Dimsum Braille IME）」一脈相承，共享同一套經香港視障社群反覆校對的 **23.5 萬詞香港粵語點字字庫**，並內建官方最新版 **liblouis** 英文及電腦點字引擎，提供專為螢幕閱讀器與點字顯示器設計的跨平台點字編輯體驗。
 
 ---
 

@@ -134,6 +134,25 @@ fn take_startup_file(state: State<'_, StartupFileState>) -> Result<Option<Opened
     }))
 }
 
+fn ensure_single_extension(mut path: PathBuf, extensions: &[String]) -> PathBuf {
+    if extensions.len() == 1 {
+        let expected = extensions[0].trim_start_matches('.').to_ascii_lowercase();
+        if !expected.is_empty() {
+            let current_ext = path
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|s| s.to_ascii_lowercase());
+            if current_ext.as_deref() != Some(expected.as_str()) {
+                let mut os_name = path.into_os_string();
+                os_name.push(".");
+                os_name.push(&expected);
+                path = PathBuf::from(os_name);
+            }
+        }
+    }
+    path
+}
+
 /// Async non-blocking Save File dialog (runs off the main Win32 UI thread so NVDA/JAWS/VoiceOver
 /// announce the Save dialog immediately without going mute).
 #[tauri::command]
@@ -172,7 +191,7 @@ async fn save_binary_file(
         return Ok(None);
     };
 
-    let path = file_path_to_pathbuf(file_path)?;
+    let path = ensure_single_extension(file_path_to_pathbuf(file_path)?, &extensions);
     tauri::async_runtime::spawn_blocking({
         let p = path.clone();
         move || fs::write(&p, &data)
@@ -367,4 +386,30 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn appends_single_extension_when_missing_or_dotted() {
+        let exts = vec!["bxb".to_string()];
+        assert_eq!(
+            ensure_single_extension(PathBuf::from("會議記錄"), &exts),
+            PathBuf::from("會議記錄.bxb")
+        );
+        assert_eq!(
+            ensure_single_extension(PathBuf::from("2026.12.會議"), &exts),
+            PathBuf::from("2026.12.會議.bxb")
+        );
+        assert_eq!(
+            ensure_single_extension(PathBuf::from("會議記錄.bxb"), &exts),
+            PathBuf::from("會議記錄.bxb")
+        );
+        assert_eq!(
+            ensure_single_extension(PathBuf::from("會議記錄.BXB"), &exts),
+            PathBuf::from("會議記錄.BXB")
+        );
+    }
 }

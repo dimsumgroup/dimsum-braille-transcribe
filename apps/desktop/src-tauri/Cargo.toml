@@ -1,6 +1,6 @@
 [package]
 name = "dimsum-braille-transcribe"
-version = "0.1.7"
+version = "0.1.8"
 description = "點心點譯工具（Dimsum Braille Transcribe）— 跨平台粵語及英文雙向點字轉譯編輯工具"
 authors = ["Dimsum Group <https://www.dimsumbrl.work/>"]
 license = "MIT"

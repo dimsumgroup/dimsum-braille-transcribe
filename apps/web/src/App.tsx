@@ -59,12 +59,16 @@ import {
   openDesktopFileDialog,
   openDesktopNativeMenu,
   openExternalUrl,
+  pickWebOpenFile,
+  pickWebSaveFileHandle,
   saveBytesFile,
   stripDocumentExtension,
   syncDesktopUnsavedChanges,
   takeDesktopStartupFile,
   writeDesktopPath,
+  writeWebFileHandle,
   type DesktopAppUpdateInfo,
+  type WebFileSystemFileHandle,
 } from './services/platform';
 import { checkForTableUpdates, type InstalledTableVersions } from './services/tableStore';
 
@@ -137,6 +141,7 @@ export function App() {
   const [redoStack, setRedoStack] = useState<BxbDocument[]>([]);
   const [dirty, setDirty] = useState(false);
   const [currentBxbPath, setCurrentBxbPath] = useState<string | null>(null);
+  const [currentWebFileHandle, setCurrentWebFileHandle] = useState<WebFileSystemFileHandle | null>(null);
 
   // Editor & Mode state
   const [activePane, setActivePane] = useState<ActivePane>('text');
@@ -618,6 +623,7 @@ export function App() {
     setRedoStack([]);
     setDirty(false);
     setCurrentBxbPath(null);
+    setCurrentWebFileHandle(null);
     setActiveParaIdx(0);
     setActivePhraseIdx(0);
     announce('已建立新的點心點譯專案檔 (.bxb)');
@@ -634,7 +640,12 @@ export function App() {
   }, [dirty, doNewFile, announce]);
 
   const loadImportedBytes = useCallback(
-    (bytes: Uint8Array, filename: string, filePath?: string) => {
+    (
+      bytes: Uint8Array,
+      filename: string,
+      filePath?: string,
+      webHandle?: WebFileSystemFileHandle | null,
+    ) => {
       try {
         const { doc: importedDoc, notice } = engineService.importFileBytes(
           bytes,
@@ -649,6 +660,7 @@ export function App() {
         // Critical rule: .brt or other imported files MUST be saved as .bxb (never overwrite .brt)
         const isBxb = filename.toLowerCase().endsWith('.bxb');
         setCurrentBxbPath(isBxb && filePath ? filePath : null);
+        setCurrentWebFileHandle(isBxb && webHandle ? webHandle : null);
         setDirty(!isBxb);
         setActiveParaIdx(0);
         setActivePhraseIdx(0);
@@ -711,7 +723,32 @@ export function App() {
       }
       return;
     }
-    fileInputRef.current?.click();
+
+    // On Chrome / Edge Web PWA: use File System Access API so opened `.bxb` keeps a writable handle for Ctrl+S
+    if (isFileDialogOpenRef.current) return;
+    isFileDialogOpenRef.current = true;
+    try {
+      const picked = await pickWebOpenFile();
+      if (picked.status === 'picked') {
+        loadImportedBytes(picked.bytes, picked.name, undefined, picked.handle);
+        return;
+      }
+      if (picked.status === 'cancelled') {
+        return;
+      }
+      // Fallback for Firefox / Safari
+      fileInputRef.current?.click();
+    } catch (err) {
+      announce(`開啟檔案失敗：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      isFileDialogOpenRef.current = false;
+      requestAnimationFrame(() => {
+        if (!document.querySelector('[role="dialog"]')) {
+          const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+          el?.focus();
+        }
+      });
+    }
   }, [desktop, loadImportedBytes, activePane, announce]);
 
   const handleOpenFile = useCallback(async () => {
@@ -730,7 +767,7 @@ export function App() {
       e.target.value = '';
       if (!file) return;
       const bytes = new Uint8Array(await file.arrayBuffer());
-      loadImportedBytes(bytes, file.name);
+      loadImportedBytes(bytes, file.name, undefined, null);
     },
     [loadImportedBytes],
   );
@@ -738,10 +775,24 @@ export function App() {
   const handleDropFile = useCallback(
     async (e: DragEvent<HTMLDivElement>) => {
       e.preventDefault();
+      let droppedHandle: WebFileSystemFileHandle | null = null;
+      const firstItem = e.dataTransfer.items?.[0] as
+        | (DataTransferItem & { getAsFileSystemHandle?: () => Promise<unknown> })
+        | undefined;
+      if (firstItem && typeof firstItem.getAsFileSystemHandle === 'function') {
+        try {
+          const maybeHandle = (await firstItem.getAsFileSystemHandle()) as WebFileSystemFileHandle | null;
+          if (maybeHandle && maybeHandle.kind === 'file') {
+            droppedHandle = maybeHandle;
+          }
+        } catch {
+          // ignore if unsupported
+        }
+      }
       const file = e.dataTransfer.files?.[0];
       if (!file) return;
       const bytes = new Uint8Array(await file.arrayBuffer());
-      loadImportedBytes(bytes, file.name);
+      loadImportedBytes(bytes, file.name, undefined, droppedHandle);
     },
     [loadImportedBytes],
   );
@@ -752,7 +803,7 @@ export function App() {
       const suggestedName = `${baseTitle}.bxb`;
 
       try {
-        // Quick save directly to existing `.bxb` path on Desktop
+        // 1. Desktop Quick Save directly to existing `.bxb` path
         if (desktop && !saveAs && currentBxbPath && currentBxbPath.toLowerCase().endsWith('.bxb')) {
           const realFileName = extractFileName(currentBxbPath);
           const realTitle = stripDocumentExtension(realFileName);
@@ -771,9 +822,60 @@ export function App() {
           return true;
         }
 
+        // 2. Web Quick Save directly to existing FileSystemFileHandle (Chrome / Edge: no second Save dialog!)
+        if (!desktop && !saveAs && currentWebFileHandle) {
+          const realFileName = currentWebFileHandle.name || suggestedName;
+          const realTitle = stripDocumentExtension(realFileName);
+          const updatedDoc: BxbDocument = {
+            ...doc,
+            metadata: {
+              ...doc.metadata,
+              title: realTitle,
+              updatedAt: new Date().toISOString(),
+            },
+          };
+          const wrote = await writeWebFileHandle(currentWebFileHandle, encodeBxb(updatedDoc));
+          if (wrote) {
+            setDoc(updatedDoc);
+            setDirty(false);
+            announce(`已儲存專案檔 ${realFileName}`);
+            return true;
+          }
+        }
+
         if (isFileDialogOpenRef.current) return false;
         isFileDialogOpenRef.current = true;
         try {
+          // 3. Web Save / Save As with File System Access API (gets real user-typed filename & writable handle)
+          if (!desktop) {
+            const picked = await pickWebSaveFileHandle(
+              suggestedName,
+              '點心點譯專案檔 (.bxb)',
+              ['bxb'],
+            );
+            if (picked.status === 'cancelled') return false;
+            if (picked.status === 'picked') {
+              const savedFileName = picked.handle.name || suggestedName;
+              const savedTitle = stripDocumentExtension(savedFileName);
+              const updatedDoc: BxbDocument = {
+                ...doc,
+                metadata: {
+                  ...doc.metadata,
+                  title: savedTitle,
+                  updatedAt: new Date().toISOString(),
+                },
+              };
+              const wrote = await writeWebFileHandle(picked.handle, encodeBxb(updatedDoc));
+              if (!wrote) return false;
+              setCurrentWebFileHandle(picked.handle);
+              setDoc(updatedDoc);
+              setDirty(false);
+              announce(`已儲存點心專案檔 ${savedFileName}`);
+              return true;
+            }
+          }
+
+          // 4. Desktop Save / Save As (or Firefox / Safari fallback download)
           const bytes = encodeBxb(doc);
           const res = await saveBytesFile(
             bytes,
@@ -821,7 +923,7 @@ export function App() {
         return false;
       }
     },
-    [doc, desktop, currentBxbPath, activePane, announce],
+    [doc, desktop, currentBxbPath, currentWebFileHandle, activePane, announce],
   );
 
   const handleRequestClose = useCallback(() => {

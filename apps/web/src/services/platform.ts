@@ -35,7 +35,7 @@ export interface DesktopAppUpdateInfo {
   notes?: string;
 }
 
-export const APP_VERSION = '0.1.7';
+export const APP_VERSION = '0.1.8';
 
 /** Official Dimsum Group website (hub for Dimsum Braille IME, Dimsum Braille Transcribe, etc.). */
 export const OFFICIAL_WEBSITE_URL = 'https://www.dimsumbrl.work/';
@@ -115,14 +115,177 @@ async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
   return window.__TAURI_INTERNALS__.invoke<T>(cmd, args);
 }
 
-/** Save binary bytes to disk (native save dialog on Desktop, Blob download on Web). */
+export interface WebFileSystemWritableFileStream {
+  write: (data: BlobPart | ArrayBufferView | ArrayBuffer) => Promise<void>;
+  close: () => Promise<void>;
+}
+
+export interface WebFileSystemFileHandle {
+  readonly kind: 'file';
+  readonly name: string;
+  getFile: () => Promise<File>;
+  createWritable: () => Promise<WebFileSystemWritableFileStream>;
+  queryPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
+  requestPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
+}
+
+interface FilePickerAcceptType {
+  description?: string;
+  accept: Record<string, string[]>;
+}
+
+interface WebFilePickerWindow extends Window {
+  showSaveFilePicker?: (options?: {
+    suggestedName?: string;
+    excludeAcceptAllOption?: boolean;
+    types?: FilePickerAcceptType[];
+  }) => Promise<WebFileSystemFileHandle>;
+  showOpenFilePicker?: (options?: {
+    multiple?: boolean;
+    excludeAcceptAllOption?: boolean;
+    types?: FilePickerAcceptType[];
+  }) => Promise<WebFileSystemFileHandle[]>;
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    (err as { name?: unknown }).name === 'AbortError'
+  );
+}
+
+/** Whether the browser supports File System Access API `showSaveFilePicker` (Chrome / Edge). */
+export function supportsWebSaveFilePicker(): boolean {
+  return (
+    !isTauriDesktop() &&
+    typeof window !== 'undefined' &&
+    typeof (window as WebFilePickerWindow).showSaveFilePicker === 'function'
+  );
+}
+
+/** Whether the browser supports File System Access API `showOpenFilePicker` (Chrome / Edge). */
+export function supportsWebOpenFilePicker(): boolean {
+  return (
+    !isTauriDesktop() &&
+    typeof window !== 'undefined' &&
+    typeof (window as WebFilePickerWindow).showOpenFilePicker === 'function'
+  );
+}
+
+/** Build Chromium-compatible FilePickerAcceptType entries (avoids custom vendor MIME rejection). */
+function buildWebPickerTypes(filterLabel: string, extensions: string[]): FilePickerAcceptType[] {
+  const dotExts = extensions.map((ext) => (ext.startsWith('.') ? ext.toLowerCase() : `.${ext.toLowerCase()}`));
+  if (dotExts.length === 0) return [];
+  const allText = dotExts.every((e) => e === '.txt' || e === '.brf' || e === '.brl' || e === '.rtf');
+  const mime = allText ? 'text/plain' : 'application/octet-stream';
+  return [
+    {
+      description: filterLabel,
+      accept: { [mime]: dotExts },
+    },
+  ];
+}
+
+/** Open browser native Save As dialog and return the writable file handle with the real chosen filename. */
+export async function pickWebSaveFileHandle(
+  suggestedName: string,
+  filterLabel: string,
+  extensions: string[],
+): Promise<
+  | { status: 'picked'; handle: WebFileSystemFileHandle }
+  | { status: 'cancelled' }
+  | { status: 'unsupported' }
+> {
+  if (!supportsWebSaveFilePicker()) return { status: 'unsupported' };
+  const picker = (window as WebFilePickerWindow).showSaveFilePicker!;
+  try {
+    const handle = await picker({
+      suggestedName,
+      types: buildWebPickerTypes(filterLabel, extensions),
+    });
+    return { status: 'picked', handle };
+  } catch (err) {
+    if (isAbortError(err)) return { status: 'cancelled' };
+    // e.g. SecurityError inside restricted iframe -> fall back gracefully
+    return { status: 'unsupported' };
+  }
+}
+
+/** Write binary bytes directly into a Web FileSystemFileHandle (in-place Ctrl+S quick save). */
+export async function writeWebFileHandle(
+  handle: WebFileSystemFileHandle,
+  bytes: Uint8Array,
+): Promise<boolean> {
+  if (typeof handle.queryPermission === 'function') {
+    const current = await handle.queryPermission({ mode: 'readwrite' });
+    if (current !== 'granted') {
+      if (typeof handle.requestPermission !== 'function') return false;
+      const requested = await handle.requestPermission({ mode: 'readwrite' });
+      if (requested !== 'granted') return false;
+    }
+  }
+  const writable = await handle.createWritable();
+  try {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    await writable.write(copy);
+    await writable.close();
+    return true;
+  } catch (err) {
+    try {
+      await writable.close();
+    } catch {
+      // ignore cleanup error
+    }
+    throw err;
+  }
+}
+
+/** Open browser native Open File dialog and return file bytes + handle (for in-place .bxb Ctrl+S). */
+export async function pickWebOpenFile(): Promise<
+  | { status: 'picked'; name: string; bytes: Uint8Array; handle: WebFileSystemFileHandle }
+  | { status: 'cancelled' }
+  | { status: 'unsupported' }
+> {
+  if (!supportsWebOpenFilePicker()) return { status: 'unsupported' };
+  const picker = (window as WebFilePickerWindow).showOpenFilePicker!;
+  try {
+    const [handle] = await picker({
+      multiple: false,
+      types: [
+        {
+          description: '點字及文字檔案',
+          accept: {
+            'application/octet-stream': ['.bxb', '.brt', '.docx'],
+            'text/plain': ['.brf', '.brl', '.txt', '.rtf'],
+          },
+        },
+        {
+          description: '點心點譯專案檔 (.bxb)',
+          accept: { 'application/octet-stream': ['.bxb'] },
+        },
+      ],
+    });
+    if (!handle) return { status: 'cancelled' };
+    const file = await handle.getFile();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return { status: 'picked', name: file.name || handle.name, bytes, handle };
+  } catch (err) {
+    if (isAbortError(err)) return { status: 'cancelled' };
+    return { status: 'unsupported' };
+  }
+}
+
+/** Save binary bytes to disk (native save dialog on Desktop; File System Access API or Blob download on Web). */
 export async function saveBytesFile(
   bytes: Uint8Array,
   suggestedName: string,
   mimeType: string,
   filterLabel: string,
   extensions: string[],
-): Promise<{ saved: boolean; path?: string }> {
+): Promise<{ saved: boolean; path?: string; handle?: WebFileSystemFileHandle }> {
   if (isTauriDesktop()) {
     const savedPath = await tauriInvoke<string | null>('save_binary_file', {
       defaultName: suggestedName,
@@ -133,7 +296,19 @@ export async function saveBytesFile(
     return { saved: Boolean(savedPath), path: savedPath ?? undefined };
   }
 
-  // Browser download
+  // Prefer Chromium File System Access API so we know the real chosen filename & cancel state
+  const picked = await pickWebSaveFileHandle(suggestedName, filterLabel, extensions);
+  if (picked.status === 'cancelled') {
+    return { saved: false };
+  }
+  if (picked.status === 'picked') {
+    const written = await writeWebFileHandle(picked.handle, bytes);
+    return written
+      ? { saved: true, path: picked.handle.name, handle: picked.handle }
+      : { saved: false };
+  }
+
+  // Fallback for Firefox / Safari: classic browser download
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const blob = new Blob([copy.buffer], { type: mimeType });
@@ -148,7 +323,7 @@ export async function saveBytesFile(
   return { saved: true, path: suggestedName };
 }
 
-/** Open a file via native Desktop dialog (returns null on cancel; Web uses <input type="file">). */
+/** Open a file via native Desktop dialog (returns null on cancel; Web uses File System Access API or <input type="file">). */
 export async function openDesktopFileDialog(): Promise<{
   name: string;
   path: string;

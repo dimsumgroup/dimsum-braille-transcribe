@@ -745,13 +745,34 @@ export function App() {
     [announce],
   );
 
+  const focusActiveEditor = useCallback(() => {
+    const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+    if (el && !el.disabled) {
+      el.focus();
+    }
+  }, [activePane]);
+
   const toggleFocusPane = useCallback(() => {
+    if (!engineReady) {
+      announce(bootError ? `點字引擎載入失敗：${bootError}` : '點字引擎載入中，請稍候');
+      return;
+    }
     const next: ActivePane = activePane === 'text' ? 'braille' : 'text';
     setActivePane(next);
     const el = next === 'text' ? textAreaRef.current : brailleAreaRef.current;
     el?.focus();
     announce(next === 'braille' ? '已切換至點字編輯區' : '已切換至文字編輯區');
-  }, [activePane, announce]);
+  }, [activePane, engineReady, bootError, announce]);
+
+  // Auto-focus #text-editor once engine is ready so NVDA / JAWS immediately enter Focus Mode
+  useEffect(() => {
+    if (!engineReady) return;
+    requestAnimationFrame(() => {
+      if (activeDialog === null) {
+        textAreaRef.current?.focus();
+      }
+    });
+  }, [engineReady]);
 
   // --- Global BRITE-compatible Keyboard Shortcut Layer ---
   useEffect(() => {
@@ -1292,12 +1313,216 @@ export function App() {
     ],
   );
 
+  // Bridge native Windows / macOS OS Menu Bar events (from Rust menu.rs) to React handlers
+  useEffect(() => {
+    if (!desktop) return;
+    window.__dimsumMenuAction = (id: string) => {
+      switch (id) {
+        case 'file:new':
+          handleNewFile();
+          break;
+        case 'file:open':
+          void handleOpenFile();
+          break;
+        case 'file:save':
+          void handleSaveBxb(false);
+          break;
+        case 'file:save-as':
+          void handleSaveBxb(true);
+          break;
+        case 'file:export-brf':
+          void handleExportBrf();
+          break;
+        case 'file:export-unicode':
+          void handleExportUnicodeBrailleTxt();
+          break;
+        case 'file:export-txt':
+          void handleExportPlainTxt();
+          break;
+        case 'file:print':
+          setActiveDialog('print');
+          break;
+        case 'edit:undo':
+          handleUndo();
+          break;
+        case 'edit:redo':
+          handleRedo();
+          break;
+        case 'edit:find':
+          setActiveDialog('find');
+          break;
+        case 'edit:replace':
+          setActiveDialog('replace');
+          break;
+        case 'edit:goto':
+          setActiveDialog('goto');
+          break;
+        case 'edit:switch-pane':
+          toggleFocusPane();
+          break;
+        case 'trans:auto':
+          handleAutoRetranslate();
+          break;
+        case 'trans:manual':
+          setActiveDialog('manual');
+          break;
+        case 'trans:lock':
+          handleToggleLockPhrase();
+          break;
+        case 'trans:custom-dict':
+          setActiveDialog('customDict');
+          break;
+        case 'mode:C':
+          switchBrailleMode('C');
+          break;
+        case 'mode:ueb-g2':
+          switchBrailleMode('ueb-g2');
+          break;
+        case 'mode:ueb-g1':
+          switchBrailleMode('ueb-g1');
+          break;
+        case 'mode:us-g2':
+          switchBrailleMode('us-g2');
+          break;
+        case 'mode:us-g1':
+          switchBrailleMode('us-g1');
+          break;
+        case 'mode:comp6':
+          switchBrailleMode('comp6');
+          break;
+        case 'mode:comp8':
+          switchBrailleMode('comp8');
+          break;
+        case 'mode:perkins':
+          setPerkinsEnabled((v) => {
+            const next = !v;
+            announce(next ? '已開啟 Perkins 六鍵並擊輸入（F D S J K L）' : '已關閉 Perkins 六鍵並擊輸入');
+            return next;
+          });
+          break;
+        case 'mode:halfwidth':
+          setFullWidthToHalfWidth((v) => {
+            const next = !v;
+            announce(next ? '已切換為半形英數點字模式' : '已切換為保留全形英數模式');
+            return next;
+          });
+          break;
+        case 'fmt:left':
+          setParagraphAlign('left');
+          break;
+        case 'fmt:center':
+          setParagraphAlign('center');
+          break;
+        case 'fmt:right':
+          setParagraphAlign('right');
+          break;
+        case 'fmt:indent-inc':
+          adjustParagraphIndent('firstLineIndent', 2);
+          break;
+        case 'fmt:indent-dec':
+          adjustParagraphIndent('firstLineIndent', -2);
+          break;
+        case 'fmt:hang-inc':
+          adjustParagraphIndent('hangingIndent', 2);
+          break;
+        case 'fmt:hang-dec':
+          adjustParagraphIndent('hangingIndent', -2);
+          break;
+        case 'fmt:page-break':
+          toggleParagraphPageBreak();
+          break;
+        case 'fmt:layout':
+          setActiveDialog('layout');
+          break;
+        case 'view:ascii':
+          setBrailleAsciiView((v) => {
+            const next = !v;
+            announce(next ? '點字區已切換為 ASCII 檢視' : '點字區已切換為 Unicode 6 點字檢視');
+            return next;
+          });
+          break;
+        case 'view:split':
+          setSplitLayout((s) => (s === 'side' ? 'stack' : 'side'));
+          break;
+        case 'view:theme-light':
+          setTheme('light');
+          break;
+        case 'view:theme-dark':
+          setTheme('dark');
+          break;
+        case 'view:theme-hc':
+          setTheme('high-contrast');
+          break;
+        case 'view:font-up':
+          setFontScale((s) => Math.min(200, s + 15));
+          break;
+        case 'view:font-down':
+          setFontScale((s) => Math.max(70, s - 15));
+          break;
+        case 'view:updates':
+          setActiveDialog('updates');
+          break;
+        case 'help:guide':
+          setActiveDialog('help');
+          break;
+        case 'help:shortcuts':
+          setActiveDialog('shortcuts');
+          break;
+        case 'help:speak-page':
+          announce(`第 ${currentParaLoc.page} 頁，共 ${totalPages} 頁`);
+          break;
+        case 'help:speak-mode':
+          announce(BRAILLE_MODES[brailleMode].labelZh);
+          break;
+        case 'help:speak-win':
+          announce(`目前位於${activePane === 'braille' ? '點字編輯區' : '文字編輯區'}`);
+          break;
+        case 'help:about':
+          setActiveDialog('about');
+          break;
+        case 'help:website':
+          openExternalUrl(OFFICIAL_WEBSITE_URL);
+          break;
+        default:
+          break;
+      }
+    };
+    return () => {
+      delete window.__dimsumMenuAction;
+    };
+  }, [
+    desktop,
+    handleNewFile,
+    handleOpenFile,
+    handleSaveBxb,
+    handleExportBrf,
+    handleExportUnicodeBrailleTxt,
+    handleExportPlainTxt,
+    handleUndo,
+    handleRedo,
+    toggleFocusPane,
+    handleAutoRetranslate,
+    handleToggleLockPhrase,
+    switchBrailleMode,
+    setParagraphAlign,
+    adjustParagraphIndent,
+    toggleParagraphPageBreak,
+    currentParaLoc.page,
+    totalPages,
+    brailleMode,
+    activePane,
+    announce,
+  ]);
+
   const activeParagraph = doc.paragraphs[activeParaIdx];
   const activePhrase = activeParagraph?.phrases[activePhraseIdx] ?? activeParagraph?.phrases[0];
 
   return (
     <div
       className="app-shell"
+      role="application"
+      aria-label="點心點譯工具"
+      aria-roledescription="粵語及英文雙向點字編輯應用程式"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => void handleDropFile(e)}
     >
@@ -1331,7 +1556,14 @@ export function App() {
               <img src="./icon.svg" alt="" aria-hidden="true" />
               點心點譯工具
             </span>
-            <MenuBar groups={menuGroups} />
+            {!desktop && (
+              <MenuBar
+                groups={menuGroups}
+                disabled={activeDialog !== null}
+                onAnnounce={announce}
+                onReturnFocus={focusActiveEditor}
+              />
+            )}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="doc-title-badge" aria-label="目前文件名稱">

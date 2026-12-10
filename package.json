@@ -1,6 +1,6 @@
 {
   "name": "dimsum-braille-translator",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "點心點譯工具（Dimsum Braille Translator）— 開源跨平台粵語及英文雙向點字轉譯編輯工具（Web / Windows / macOS）",
   "license": "MIT",

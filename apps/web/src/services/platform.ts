@@ -16,6 +16,7 @@ declare global {
     __TAURI_INTERNALS__?: {
       invoke: TauriInvoke;
     };
+    __dimsumMenuAction?: (menuId: string) => void;
   }
 }
 
@@ -32,7 +33,7 @@ export interface DesktopAppUpdateInfo {
   notes?: string;
 }
 
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.1.1';
 
 /** Official Dimsum Group website (hub for Dimsum Braille IME, Dimsum Braille Translator, etc.). */
 export const OFFICIAL_WEBSITE_URL = 'https://www.dimsumbrl.work/';

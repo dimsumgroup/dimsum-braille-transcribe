@@ -1,6 +1,6 @@
 {
   "name": "@dimsum/web",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "點心點譯工具前端與 PWA 網頁版（同時作為 Windows / macOS Tauri v2 桌面介面）",

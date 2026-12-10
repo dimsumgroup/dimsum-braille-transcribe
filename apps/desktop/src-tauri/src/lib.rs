@@ -1,5 +1,6 @@
 //! 點心點譯工具（Dimsum Braille Translator）Tauri v2 Desktop Backend
 
+pub mod menu;
 pub mod printer;
 pub mod storage;
 pub mod updater;
@@ -231,6 +232,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(startup_state)
+        .menu(|handle| menu::build_native_menu(handle))
+        .on_menu_event(|app, event| {
+            menu::dispatch_menu_event(app, event.id().as_ref());
+        })
         .invoke_handler(tauri::generate_handler![
             open_document_file,
             take_startup_file,

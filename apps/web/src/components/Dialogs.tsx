@@ -1251,7 +1251,12 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
       </div>
 
       {tab === 'guide' ? (
-        <div className="guide-content" role="tabpanel" aria-label="完整使用者說明文件">
+        <div
+          className="guide-content"
+          role="document"
+          tabIndex={0}
+          aria-label="完整使用者說明文件內容"
+        >
           <div className="card-box">
             <strong>歡迎使用點心點譯工具（Dimsum Braille Translator）</strong>
             <p style={{ margin: 0, fontSize: 13.5 }}>
@@ -1270,7 +1275,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
           ))}
         </div>
       ) : (
-        <div role="tabpanel" aria-label="快捷鍵一覽表">
+        <div role="document" tabIndex={0} aria-label="快捷鍵一覽表內容">
           {shortcutSections.map((sec) => (
             <div key={sec.title} style={{ marginBottom: 10 }}>
               <h3 style={{ margin: '8px 0 6px', fontSize: 15 }}>{sec.title}</h3>
@@ -1332,71 +1337,73 @@ export function AboutModal({
         </>
       }
     >
-      <div className="card-box">
-        <div className="row-between">
-          <div>
-            <strong style={{ fontSize: 16 }}>點心點譯工具（Dimsum Braille Translator）</strong>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
-              版本 v{APP_VERSION}（{desktop ? 'Windows / macOS 桌面版' : '網頁免安裝版 PWA'}）
+      <div role="document" tabIndex={0} aria-label="關於點心點譯工具與版權說明內容" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="card-box">
+          <div className="row-between">
+            <div>
+              <strong style={{ fontSize: 16 }}>點心點譯工具（Dimsum Braille Translator）</strong>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
+                版本 v{APP_VERSION}（{desktop ? 'Windows / macOS 桌面版' : '網頁免安裝版 PWA'}）
+              </div>
             </div>
+            <span className="doc-title-badge">Dimsum Group 開發</span>
           </div>
-          <span className="doc-title-badge">Dimsum Group 開發</span>
+          <p style={{ margin: '4px 0 0', fontSize: 13.5 }}>
+            由 <strong>Dimsum Group</strong> 團隊設計、開發及持續維護。本工具與同團隊開發的「點心粵語點字輸入法」一脈相承，共享同一套經香港視障社群反覆校對的粵語點字核心字庫，致力為香港視障人士提供免費、開源、跨平台且高無障礙相容的點字編輯與轉譯體驗。
+          </p>
         </div>
-        <p style={{ margin: '4px 0 0', fontSize: 13.5 }}>
-          由 <strong>Dimsum Group</strong> 團隊設計、開發及持續維護。本工具與同團隊開發的「點心粵語點字輸入法」一脈相承，共享同一套經香港視障社群反覆校對的粵語點字核心字庫，致力為香港視障人士提供免費、開源、跨平台且高無障礙相容的點字編輯與轉譯體驗。
-        </p>
-      </div>
 
-      <div className="card-box">
-        <strong>目前載入之引擎與字表資訊</strong>
-        <ul className="about-list">
-          <li>
-            點心粵語點字字庫：v{versions?.cantoneseVersion ?? '載入中'}（
-            {dictEntryCount > 0 ? `${dictEntryCount.toLocaleString()} 詞` : '載入中'}）
-          </li>
-          <li>
-            官方 liblouis 英文／電腦點字引擎：v{liblouisWasmVersion || versions?.englishVersion || '載入中'}（UEB 1/2 級、US 1/2 級、Comp6、Comp8）
-          </li>
-          <li>專案檔格式：點心點譯專案檔（<code>.bxb</code>，相容開啟舊版亮點 <code>.brt</code>）</li>
-        </ul>
-      </div>
-
-      <div className="card-box">
-        <strong>官方網站與相關連結</strong>
-        <div className="about-links">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => openExternalUrl(OFFICIAL_WEBSITE_URL)}
-          >
-            Dimsum Group 官方網站（www.dimsumbrl.work）
-          </button>
-          <button type="button" className="btn" onClick={() => openExternalUrl(WEB_APP_URL)}>
-            線上網頁版（translate.dimsumbrl.work）
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => openExternalUrl(DESKTOP_DOWNLOAD_URL)}
-          >
-            下載 Windows / macOS 桌面版（GitHub Releases）
-          </button>
-          <button type="button" className="btn" onClick={() => openExternalUrl(REPO_URL)}>
-            GitHub 開源原始碼與問題回報
-          </button>
+        <div className="card-box">
+          <strong>目前載入之引擎與字表資訊</strong>
+          <ul className="about-list">
+            <li>
+              點心粵語點字字庫：v{versions?.cantoneseVersion ?? '載入中'}（
+              {dictEntryCount > 0 ? `${dictEntryCount.toLocaleString()} 詞` : '載入中'}）
+            </li>
+            <li>
+              官方 liblouis 英文／電腦點字引擎：v{liblouisWasmVersion || versions?.englishVersion || '載入中'}（UEB 1/2 級、US 1/2 級、Comp6、Comp8）
+            </li>
+            <li>專案檔格式：點心點譯專案檔（<code>.bxb</code>，相容開啟舊版亮點 <code>.brt</code>）</li>
+          </ul>
         </div>
-      </div>
 
-      <div className="card-box">
-        <strong>版權聲明與開源授權</strong>
-        <p style={{ margin: 0, fontSize: 13 }}>
-          Copyright © 2026 <strong>Dimsum Group</strong>. All rights reserved.
-        </p>
-        <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
-          本應用程式原始碼以 <strong>MIT License</strong> 免費開源；內嵌之英文與電腦點字轉譯引擎{' '}
-          <strong>liblouis</strong>（以獨立 WebAssembly 模組與官方點字表載入）依據{' '}
-          <strong>GNU Lesser General Public License v2.1 or later（LGPL-2.1+）</strong> 授權。感謝香港視障社群及歷代粵語點字工具推動者的貢獻。
-        </p>
+        <div className="card-box">
+          <strong>官方網站與相關連結</strong>
+          <div className="about-links">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => openExternalUrl(OFFICIAL_WEBSITE_URL)}
+            >
+              Dimsum Group 官方網站（www.dimsumbrl.work）
+            </button>
+            <button type="button" className="btn" onClick={() => openExternalUrl(WEB_APP_URL)}>
+              線上網頁版（translate.dimsumbrl.work）
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => openExternalUrl(DESKTOP_DOWNLOAD_URL)}
+            >
+              下載 Windows / macOS 桌面版（GitHub Releases）
+            </button>
+            <button type="button" className="btn" onClick={() => openExternalUrl(REPO_URL)}>
+              GitHub 開源原始碼與問題回報
+            </button>
+          </div>
+        </div>
+
+        <div className="card-box">
+          <strong>版權聲明與開源授權</strong>
+          <p style={{ margin: 0, fontSize: 13 }}>
+            Copyright © 2026 <strong>Dimsum Group</strong>. All rights reserved.
+          </p>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+            本應用程式原始碼以 <strong>MIT License</strong> 免費開源；內嵌之英文與電腦點字轉譯引擎{' '}
+            <strong>liblouis</strong>（以獨立 WebAssembly 模組與官方點字表載入）依據{' '}
+            <strong>GNU Lesser General Public License v2.1 or later（LGPL-2.1+）</strong> 授權。感謝香港視障社群及歷代粵語點字工具推動者的貢獻。
+          </p>
+        </div>
       </div>
     </AccessibleModal>
   );

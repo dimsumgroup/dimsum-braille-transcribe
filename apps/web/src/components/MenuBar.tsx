@@ -13,14 +13,20 @@ export interface MenuAction {
 export interface MenuGroup {
   id: string;
   label: string;
+  /** Optional single-letter Alt+<key> mnemonic (e.g. 'f' for 檔案(F)) */
+  accessKey?: string;
   items: MenuAction[];
 }
 
 interface MenuBarProps {
   groups: MenuGroup[];
+  /** Disable global Alt+F/E/T/O/V/H mnemonics while a modal dialog is open */
+  disabled?: boolean;
+  onAnnounce?: (msg: string) => void;
+  onReturnFocus?: () => void;
 }
 
-export function MenuBar({ groups }: MenuBarProps) {
+export function MenuBar({ groups, disabled = false, onAnnounce, onReturnFocus }: MenuBarProps) {
   const [openMenuIndex, setOpenMenuIndex] = useState<number | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const topButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -36,11 +42,45 @@ export function MenuBar({ groups }: MenuBarProps) {
     return () => document.removeEventListener('mousedown', onDocMouseDown);
   }, []);
 
+  // Global keyboard access: Alt+F/E/T/O/V/H mnemonics and F10 to focus menubar (for Web / NVDA / JAWS)
+  useEffect(() => {
+    if (disabled) return;
+    const onWindowKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'F10' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        setOpenMenuIndex(0);
+        if (groups[0]) {
+          onAnnounce?.(`已開啟${groups[0].label}功能表`);
+        }
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        const k = e.key.toLowerCase();
+        const matchIdx = groups.findIndex((g) => {
+          if (g.accessKey && g.accessKey.toLowerCase() === k) return true;
+          const m = g.label.match(/\(([A-Za-z])\)/);
+          return m ? m[1]!.toLowerCase() === k : false;
+        });
+        if (matchIdx >= 0) {
+          e.preventDefault();
+          setOpenMenuIndex(matchIdx);
+          onAnnounce?.(`已開啟${groups[matchIdx]!.label}功能表`);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onWindowKeyDown);
+    return () => window.removeEventListener('keydown', onWindowKeyDown);
+  }, [disabled, groups, onAnnounce]);
+
   useEffect(() => {
     if (openMenuIndex !== null) {
-      // Focus first enabled item when opening menu via keyboard
-      const first = itemRefs.current.find((el) => el && !el.disabled);
-      first?.focus();
+      // Defer one tick so the newly mounted dropdown buttons exist in itemRefs
+      requestAnimationFrame(() => {
+        const first = itemRefs.current.find((el) => el && !el.disabled);
+        first?.focus();
+      });
     }
   }, [openMenuIndex]);
 
@@ -58,8 +98,11 @@ export function MenuBar({ groups }: MenuBarProps) {
     } else if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       setOpenMenuIndex(idx);
+      onAnnounce?.(`已開啟${groups[idx]?.label ?? ''}功能表`);
     } else if (e.key === 'Escape') {
+      e.preventDefault();
       setOpenMenuIndex(null);
+      onReturnFocus?.();
     }
   };
 
@@ -87,14 +130,17 @@ export function MenuBar({ groups }: MenuBarProps) {
       e.preventDefault();
       const nextGroup = (groupIdx + 1) % groups.length;
       setOpenMenuIndex(nextGroup);
+      onAnnounce?.(`已切換至${groups[nextGroup]?.label ?? ''}功能表`);
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
       const prevGroup = (groupIdx - 1 + groups.length) % groups.length;
       setOpenMenuIndex(prevGroup);
+      onAnnounce?.(`已切換至${groups[prevGroup]?.label ?? ''}功能表`);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       setOpenMenuIndex(null);
-      topButtonRefs.current[groupIdx]?.focus();
+      onAnnounce?.('已關閉功能表');
+      onReturnFocus?.();
     }
   };
 

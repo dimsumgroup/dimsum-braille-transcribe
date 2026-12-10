@@ -64,3 +64,32 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+
+      - name: Normalize Release Asset Filenames
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+          MATRIX_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG_NAME#v}"
+          mapfile -t ASSETS < <(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG_NAME}" --jq '.assets[] | "\(.id)|\(.name)"' | tr -d '\r')
+          for entry in "${ASSETS[@]}"; do
+            id="${entry%%|*}"
+            name="${entry#*|}"
+            if [[ "$MATRIX_PLATFORM" == "windows-latest" && "$name" == *.msi ]]; then
+              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/assets/${id}" \
+                -f name="Dimsum-Braille-Transcribe_${VERSION}_x64_Setup.msi" \
+                -f label="Windows 安裝程式 (.msi) — 安裝於 Program Files" >/dev/null
+            elif [[ "$MATRIX_PLATFORM" == "macos-latest" && "$name" == *.dmg ]]; then
+              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/assets/${id}" \
+                -f name="Dimsum-Braille-Transcribe_${VERSION}_universal.dmg" \
+                -f label="macOS 通用安裝映像檔 (.dmg) — 支援 Apple Silicon 及 Intel" >/dev/null
+            elif [[ "$MATRIX_PLATFORM" == "macos-latest" && "$name" == *.app.tar.gz ]]; then
+              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/assets/${id}" \
+                -f name="Dimsum-Braille-Transcribe_${VERSION}_universal.app.tar.gz" \
+                -f label="macOS 通用應用程式壓縮檔 (.app.tar.gz)" >/dev/null
+            fi
+          done

@@ -1,0 +1,21 @@
+{
+  "name": "dimsum-braille-translator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "點心點譯工具（Dimsum Braille Translator）— 開源跨平台粵語及英文雙向點字轉譯編輯工具（Web / Windows / macOS）",
+  "license": "MIT",
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "build:dict": "python3 scripts/build_dict.py --verify",
+    "build:liblouis": "bash scripts/build_liblouis_wasm.sh",
+    "build:manifest": "python3 scripts/build_manifest.py",
+    "build:core": "pnpm --filter @dimsum/core build",
+    "build:web": "pnpm --filter @dimsum/web build",
+    "build": "pnpm build:core && pnpm build:web",
+    "dev": "pnpm --filter @dimsum/web dev",
+    "test": "pnpm --filter @dimsum/core test && pnpm --filter @dimsum/web test",
+    "test:desktop": "pnpm --filter @dimsum/desktop test:rust",
+    "check:desktop": "pnpm --filter @dimsum/desktop check:rust",
+    "typecheck": "pnpm --filter @dimsum/core typecheck && pnpm --filter @dimsum/web typecheck"
+  }
+}

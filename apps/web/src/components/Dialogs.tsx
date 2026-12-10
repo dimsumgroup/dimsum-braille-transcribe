@@ -1,0 +1,1174 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  asciiToUnicodeBraille,
+  formatDocument,
+  formatDocumentToBrf,
+  unicodeBrailleToAscii,
+  type BxbDocument,
+  type CustomDictEntry,
+  type PageLayout,
+  type PhraseToken,
+  type ReverseCandidate,
+  type TableUpdateCheckResult,
+} from '@dimsum/core';
+import {
+  APP_VERSION,
+  checkDesktopAppUpdate,
+  installDesktopAppUpdate,
+  isMacPlatform,
+  isTauriDesktop,
+  listSystemPrinters,
+  sendRawToEmbosser,
+  type DesktopAppUpdateInfo,
+  type PrinterInfo,
+} from '../services/platform';
+import type { InstalledTableVersions } from '../services/tableStore';
+
+interface ModalProps {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+}
+
+export function AccessibleModal({ title, onClose, children, footer }: ModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const prevFocused = document.activeElement as HTMLElement | null;
+    // Focus first focusable control inside dialog
+    const focusable = dialogRef.current?.querySelector<HTMLElement>(
+      'input, select, textarea, button:not([data-close-icon])',
+    );
+    (focusable ?? dialogRef.current)?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      prevFocused?.focus();
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        className="modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+        tabIndex={-1}
+      >
+        <div className="modal-header">
+          <h2 id="modal-title">{title}</h2>
+          <button
+            type="button"
+            data-close-icon="true"
+            className="btn"
+            aria-label="關閉對話框"
+            onClick={onClose}
+          >
+            ✕ 關閉
+          </button>
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-footer">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+/* ==================== 1. Manual Translate / Homophone Picker (Shift+F11) ==================== */
+
+interface ManualTranslateModalProps {
+  phrase: PhraseToken;
+  homophones: ReverseCandidate[];
+  onApply: (updated: {
+    text: string;
+    braille: string;
+    locked: boolean;
+    saveToUserDict: boolean;
+  }) => void;
+  onClose: () => void;
+}
+
+export function ManualTranslateModal({
+  phrase,
+  homophones,
+  onApply,
+  onClose,
+}: ManualTranslateModalProps) {
+  const [text, setText] = useState(phrase.text);
+  const [brailleAscii, setBrailleAscii] = useState(unicodeBrailleToAscii(phrase.braille, false));
+  const [locked, setLocked] = useState(Boolean(phrase.locked));
+  const [saveToUserDict, setSaveToUserDict] = useState(false);
+
+  const previewUnicode = asciiToUnicodeBraille(brailleAscii);
+
+  return (
+    <AccessibleModal
+      title="手動翻譯與同音候選（Shift+F11）"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() =>
+              onApply({
+                text,
+                braille: previewUnicode,
+                locked,
+                saveToUserDict,
+              })
+            }
+          >
+            套用修改
+          </button>
+        </>
+      }
+    >
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="mt-text">中／英文原文</label>
+          <input id="mt-text" value={text} onChange={(e) => setText(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="mt-ascii">點字（可輸入 NABCC ASCII 或直接貼上 Unicode 點字）</label>
+          <input
+            id="mt-ascii"
+            value={brailleAscii}
+            onChange={(e) => setBrailleAscii(e.target.value)}
+            style={{ fontFamily: 'var(--font-mono)' }}
+          />
+        </div>
+      </div>
+
+      <div className="card-box">
+        <strong>點字預覽（點字顯示器摸讀效果）：</strong>
+        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 24 }}>{previewUnicode || '（空）'}</div>
+      </div>
+
+      {phrase.alternatives && phrase.alternatives.length > 1 && (
+        <div className="card-box">
+          <strong>此字詞其他字典讀音（點擊即選用）：</strong>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {phrase.alternatives.map((alt) => (
+              <button
+                key={alt}
+                type="button"
+                className="btn"
+                onClick={() => setBrailleAscii(unicodeBrailleToAscii(alt, false))}
+              >
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 16 }}>{alt}</span>
+                <span>({unicodeBrailleToAscii(alt, false)})</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {homophones.length > 0 && (
+        <div className="card-box">
+          <strong>同音中文字詞候選（反向轉譯校對）：</strong>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {homophones.map((c) => (
+              <button
+                key={c.word}
+                type="button"
+                className="btn"
+                onClick={() => setText(c.word)}
+              >
+                {c.word}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+          <input
+            type="checkbox"
+            checked={locked}
+            onChange={(e) => setLocked(e.target.checked)}
+          />
+          鎖定此詞元（F12：自動翻譯時不被覆蓋）
+        </label>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+          <input
+            type="checkbox"
+            checked={saveToUserDict}
+            onChange={(e) => setSaveToUserDict(e.target.checked)}
+          />
+          同時儲存至個人自訂詞庫（不受字表更新影響）
+        </label>
+      </div>
+    </AccessibleModal>
+  );
+}
+
+/* ==================== 2. Custom Dictionary Manager (Ctrl+F11) ==================== */
+
+interface CustomDictModalProps {
+  userEntries: CustomDictEntry[];
+  docEntries: CustomDictEntry[];
+  initialWord?: string;
+  initialBraille?: string;
+  onSaveUserEntries: (entries: CustomDictEntry[]) => void;
+  onSaveDocEntries: (entries: CustomDictEntry[]) => void;
+  onClose: () => void;
+}
+
+export function CustomDictModal({
+  userEntries,
+  docEntries,
+  initialWord = '',
+  initialBraille = '',
+  onSaveUserEntries,
+  onSaveDocEntries,
+  onClose,
+}: CustomDictModalProps) {
+  const [scope, setScope] = useState<'user' | 'doc'>('user');
+  const [word, setWord] = useState(initialWord);
+  const [braille, setBraille] = useState(initialBraille);
+  const [note, setNote] = useState('');
+
+  const list = scope === 'user' ? userEntries : docEntries;
+  const saveList = scope === 'user' ? onSaveUserEntries : onSaveDocEntries;
+
+  const handleAdd = () => {
+    const w = word.trim();
+    const b = braille.trim();
+    if (!w || !b) return;
+    const next = [{ word: w, braille: b, note: note.trim() || undefined }, ...list.filter((e) => e.word !== w)];
+    saveList(next);
+    setWord('');
+    setBraille('');
+    setNote('');
+  };
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(list, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = scope === 'user' ? 'dimsum-user-custom-dict.json' : 'dimsum-doc-custom-dict.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 500);
+  };
+
+  return (
+    <AccessibleModal
+      title="自訂詞庫管理（Ctrl+F11）"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={handleExportJson}>
+            匯出 JSON
+          </button>
+          <button type="button" className="btn btn-primary" onClick={onClose}>
+            完成
+          </button>
+        </>
+      }
+    >
+      <div className="row-between">
+        <div role="tablist" aria-label="詞庫範圍" style={{ display: 'flex', gap: 6 }}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scope === 'user'}
+            className={`btn ${scope === 'user' ? 'btn-primary' : ''}`}
+            onClick={() => setScope('user')}
+          >
+            個人永久詞庫（{userEntries.length}）
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scope === 'doc'}
+            className={`btn ${scope === 'doc' ? 'btn-primary' : ''}`}
+            onClick={() => setScope('doc')}
+          >
+            本文件內嵌詞庫（{docEntries.length}）
+          </button>
+        </div>
+        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+          優先順序：本文件詞庫 &gt; 個人永久詞庫 &gt; 點心主字庫（字表更新絕不覆蓋自訂詞庫）
+        </span>
+      </div>
+
+      <div className="card-box">
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="cd-word">字詞（例：廣東話）</label>
+            <input id="cd-word" value={word} onChange={(e) => setWord(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="cd-brl">點字（逐字空格分隔 NABCC 或 Unicode 點字，例：q;a t8 wba）</label>
+            <input
+              id="cd-brl"
+              value={braille}
+              onChange={(e) => setBraille(e.target.value)}
+              style={{ fontFamily: 'var(--font-mono)' }}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="cd-note">備註（選填）</label>
+            <input id="cd-note" value={note} onChange={(e) => setNote(e.target.value)} />
+          </div>
+        </div>
+        <div>
+          <button type="button" className="btn btn-primary" onClick={handleAdd}>
+            ＋ 新增／更新詞條
+          </button>
+        </div>
+      </div>
+
+      {list.length === 0 ? (
+        <p style={{ color: 'var(--text-muted)', margin: 0 }}>目前尚未加入任何自訂詞條。</p>
+      ) : (
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>字詞</th>
+              <th>點字編碼</th>
+              <th>點字預覽</th>
+              <th>備註</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((entry, idx) => (
+              <tr key={`${entry.word}-${idx}`}>
+                <td>{entry.word}</td>
+                <td style={{ fontFamily: 'var(--font-mono)' }}>{entry.braille}</td>
+                <td style={{ fontFamily: 'var(--font-mono)', fontSize: 18 }}>
+                  {asciiToUnicodeBraille(entry.braille.replace(/\s+/g, ''))}
+                </td>
+                <td>{entry.note ?? ''}</td>
+                <td>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => saveList(list.filter((_, i) => i !== idx))}
+                  >
+                    刪除
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </AccessibleModal>
+  );
+}
+
+/* ==================== 3. Find & Replace (Ctrl+F / Ctrl+H) ==================== */
+
+interface FindReplaceModalProps {
+  initialQuery: string;
+  initialReplace: string;
+  showReplace: boolean;
+  targetPane: 'text' | 'braille';
+  onFindNext: (query: string, target: 'text' | 'braille') => void;
+  onReplaceOne: (query: string, replaceWith: string, target: 'text' | 'braille') => void;
+  onReplaceAll: (query: string, replaceWith: string, target: 'text' | 'braille') => void;
+  onClose: () => void;
+}
+
+export function FindReplaceModal({
+  initialQuery,
+  initialReplace,
+  showReplace,
+  targetPane,
+  onFindNext,
+  onReplaceOne,
+  onReplaceAll,
+  onClose,
+}: FindReplaceModalProps) {
+  const [query, setQuery] = useState(initialQuery);
+  const [replaceWith, setReplaceWith] = useState(initialReplace);
+  const [target, setTarget] = useState<'text' | 'braille'>(targetPane);
+
+  return (
+    <AccessibleModal
+      title={showReplace ? '尋找與取代（Ctrl+H）' : '尋找（Ctrl+F）'}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={() => onFindNext(query, target)}>
+            尋找下一個（F3）
+          </button>
+          {showReplace && (
+            <>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => onReplaceOne(query, replaceWith, target)}
+              >
+                取代
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => onReplaceAll(query, replaceWith, target)}
+              >
+                全部取代（F4）
+              </button>
+            </>
+          )}
+          <button type="button" className="btn" onClick={onClose}>
+            關閉
+          </button>
+        </>
+      }
+    >
+      <div className="field">
+        <label htmlFor="fr-target">搜尋區域</label>
+        <select
+          id="fr-target"
+          value={target}
+          onChange={(e) => setTarget(e.target.value as 'text' | 'braille')}
+        >
+          <option value="text">文字編輯區</option>
+          <option value="braille">點字編輯區</option>
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="fr-query">尋找內容</label>
+        <input
+          id="fr-query"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              onFindNext(query, target);
+            }
+          }}
+        />
+      </div>
+      {showReplace && (
+        <div className="field">
+          <label htmlFor="fr-replace">取代為</label>
+          <input
+            id="fr-replace"
+            value={replaceWith}
+            onChange={(e) => setReplaceWith(e.target.value)}
+          />
+        </div>
+      )}
+    </AccessibleModal>
+  );
+}
+
+/* ==================== 4. Go To Page / Line / Column (Ctrl+G) ==================== */
+
+interface GoToModalProps {
+  totalPages: number;
+  currentPage: number;
+  onGoTo: (page: number, line: number, col: number) => void;
+  onClose: () => void;
+}
+
+export function GoToModal({ totalPages, currentPage, onGoTo, onClose }: GoToModalProps) {
+  const [page, setPage] = useState(currentPage);
+  const [line, setLine] = useState(1);
+  const [col, setCol] = useState(1);
+
+  return (
+    <AccessibleModal
+      title="跳頁（Ctrl+G）"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              onGoTo(page, line, col);
+              onClose();
+            }}
+          >
+            前往
+          </button>
+        </>
+      }
+    >
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="gt-page">頁數（1 – {totalPages}）</label>
+          <input
+            id="gt-page"
+            type="number"
+            min={1}
+            max={Math.max(1, totalPages)}
+            value={page}
+            onChange={(e) => setPage(Math.max(1, parseInt(e.target.value, 10) || 1))}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="gt-line">行數</label>
+          <input
+            id="gt-line"
+            type="number"
+            min={1}
+            value={line}
+            onChange={(e) => setLine(Math.max(1, parseInt(e.target.value, 10) || 1))}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="gt-col">欄／格數</label>
+          <input
+            id="gt-col"
+            type="number"
+            min={1}
+            value={col}
+            onChange={(e) => setCol(Math.max(1, parseInt(e.target.value, 10) || 1))}
+          />
+        </div>
+      </div>
+    </AccessibleModal>
+  );
+}
+
+/* ==================== 5. Page Layout Settings ==================== */
+
+interface LayoutModalProps {
+  layout: PageLayout;
+  onSave: (layout: PageLayout) => void;
+  onClose: () => void;
+}
+
+export function LayoutModal({ layout, onSave, onClose }: LayoutModalProps) {
+  const [draft, setDraft] = useState<PageLayout>({ ...layout });
+
+  return (
+    <AccessibleModal
+      title="點字頁面與排版設定"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              onSave(draft);
+              onClose();
+            }}
+          >
+            儲存版面設定
+          </button>
+        </>
+      }
+    >
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="ly-width">每行格數（常見：40 或 32）</label>
+          <input
+            id="ly-width"
+            type="number"
+            min={16}
+            max={80}
+            value={draft.width}
+            onChange={(e) => setDraft({ ...draft, width: Math.max(16, parseInt(e.target.value, 10) || 40) })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="ly-height">每頁行數（常見：26 或 25）</label>
+          <input
+            id="ly-height"
+            type="number"
+            min={8}
+            max={50}
+            value={draft.height}
+            onChange={(e) => setDraft({ ...draft, height: Math.max(8, parseInt(e.target.value, 10) || 26) })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="ly-indent">預設首行縮排格數（常見：2）</label>
+          <input
+            id="ly-indent"
+            type="number"
+            min={0}
+            max={16}
+            value={draft.defaultIndent}
+            onChange={(e) =>
+              setDraft({ ...draft, defaultIndent: Math.max(0, parseInt(e.target.value, 10) || 0) })
+            }
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="ly-hang">預設段點（懸掛）縮排格數</label>
+          <input
+            id="ly-hang"
+            type="number"
+            min={0}
+            max={16}
+            value={draft.defaultHangingIndent}
+            onChange={(e) =>
+              setDraft({
+                ...draft,
+                defaultHangingIndent: Math.max(0, parseInt(e.target.value, 10) || 0),
+              })
+            }
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="ly-pgpos">頁碼位置</label>
+          <select
+            id="ly-pgpos"
+            value={draft.pageNumberPosition}
+            onChange={(e) => {
+              const pos = e.target.value as PageLayout['pageNumberPosition'];
+              setDraft({
+                ...draft,
+                pageNumberPosition: pos,
+                showPageNumbers: pos !== 'none',
+                headerRight: pos === 'top-right' ? '$page' : '',
+                footerRight: pos === 'bottom-right' ? '$page' : '',
+              });
+            }}
+          >
+            <option value="top-right">頁首右上角（亮點預設）</option>
+            <option value="bottom-right">頁尾右下角</option>
+            <option value="none">不顯示頁碼</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="ly-hl">頁首左側（可用 $page 插入頁碼）</label>
+          <input
+            id="ly-hl"
+            value={draft.headerLeft}
+            onChange={(e) => setDraft({ ...draft, headerLeft: e.target.value })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="ly-hc">頁首置中</label>
+          <input
+            id="ly-hc"
+            value={draft.headerCenter}
+            onChange={(e) => setDraft({ ...draft, headerCenter: e.target.value })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="ly-hr">頁首右側</label>
+          <input
+            id="ly-hr"
+            value={draft.headerRight}
+            onChange={(e) => setDraft({ ...draft, headerRight: e.target.value })}
+          />
+        </div>
+      </div>
+    </AccessibleModal>
+  );
+}
+
+/* ==================== 6. Print Preview & Embosser RAW Print (Ctrl+P) ==================== */
+
+interface PrintPreviewModalProps {
+  doc: BxbDocument;
+  onExportBrf: () => void;
+  onAnnounce: (msg: string) => void;
+  onClose: () => void;
+}
+
+export function PrintPreviewModal({
+  doc,
+  onExportBrf,
+  onAnnounce,
+  onClose,
+}: PrintPreviewModalProps) {
+  const { pages } = formatDocument(doc);
+  const [pageIdx, setPageIdx] = useState(0);
+  const [viewMode, setViewMode] = useState<'unicode' | 'ascii' | 'dual'>('unicode');
+  const [printers, setPrinters] = useState<PrinterInfo[]>([]);
+  const [selectedPrinter, setSelectedPrinter] = useState('');
+  const [printing, setPrinting] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+
+  const desktop = isTauriDesktop();
+
+  useEffect(() => {
+    if (!desktop) return;
+    listSystemPrinters()
+      .then((list) => {
+        setPrinters(list);
+        const def = list.find((p) => p.isDefault) ?? list[0];
+        if (def) setSelectedPrinter(def.name);
+      })
+      .catch((err) => setStatusMsg(`無法取得打印機清單：${String(err)}`));
+  }, [desktop]);
+
+  const currentPage = pages[Math.min(pageIdx, pages.length - 1)]!;
+
+  const handleDirectRawPrint = async () => {
+    if (!selectedPrinter) return;
+    setPrinting(true);
+    setStatusMsg('');
+    try {
+      const brfStr = formatDocumentToBrf(doc, { uppercase: true, lineEnding: '\r\n', useFormFeed: true });
+      const bytes = new TextEncoder().encode(brfStr);
+      await sendRawToEmbosser(selectedPrinter, doc.metadata.title || '點心點譯文件', bytes);
+      const msg = `已傳送 ${pages.length} 頁點字至打印機「${selectedPrinter}」`;
+      setStatusMsg(msg);
+      onAnnounce(msg);
+    } catch (err) {
+      const msg = `點字機列印失敗：${err instanceof Error ? err.message : String(err)}`;
+      setStatusMsg(msg);
+      onAnnounce(msg);
+    } finally {
+      setPrinting(false);
+    }
+  };
+
+  return (
+    <AccessibleModal
+      title={`列印預覽與點字機壓印（共 ${pages.length} 頁，${doc.layout.width} 格 × ${doc.layout.height} 行）`}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onExportBrf}>
+            匯出 .brf 點字壓印檔
+          </button>
+          <button type="button" className="btn" onClick={() => window.print()}>
+            系統一般列印
+          </button>
+          {desktop && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!selectedPrinter || printing}
+              onClick={handleDirectRawPrint}
+            >
+              {printing ? '傳送中…' : '直接傳送 RAW 至點字打印機'}
+            </button>
+          )}
+          <button type="button" className="btn" onClick={onClose}>
+            關閉
+          </button>
+        </>
+      }
+    >
+      <div className="row-between">
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn"
+            disabled={pageIdx <= 0}
+            onClick={() => setPageIdx((p) => Math.max(0, p - 1))}
+          >
+            ◀ 上一頁
+          </button>
+          <span aria-live="polite" style={{ fontWeight: 700 }}>
+            第 {pageIdx + 1} / {pages.length} 頁
+          </span>
+          <button
+            type="button"
+            className="btn"
+            disabled={pageIdx >= pages.length - 1}
+            onClick={() => setPageIdx((p) => Math.min(pages.length - 1, p + 1))}
+          >
+            下一頁 ▶
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button
+            type="button"
+            className={`btn ${viewMode === 'unicode' ? 'btn-primary' : ''}`}
+            onClick={() => setViewMode('unicode')}
+          >
+            Unicode 點字
+          </button>
+          <button
+            type="button"
+            className={`btn ${viewMode === 'ascii' ? 'btn-primary' : ''}`}
+            onClick={() => setViewMode('ascii')}
+          >
+            BRF ASCII 碼
+          </button>
+          <button
+            type="button"
+            className={`btn ${viewMode === 'dual' ? 'btn-primary' : ''}`}
+            onClick={() => setViewMode('dual')}
+          >
+            雙視對照
+          </button>
+        </div>
+      </div>
+
+      {desktop ? (
+        <div className="card-box">
+          <div className="field">
+            <label htmlFor="embosser-select">選擇點字打印機（Embosser RAW 直印）</label>
+            <select
+              id="embosser-select"
+              value={selectedPrinter}
+              onChange={(e) => setSelectedPrinter(e.target.value)}
+            >
+              {printers.length === 0 && <option value="">（未偵測到打印機）</option>}
+              {printers.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name} {p.isDefault ? '（預設）' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+            支援 Index Basic-D、Juliet Pro、Braillo 等 RAW 點字壓印機；亦可按下方「匯出 .brf」交給 Index BrailleApp 或 Duxbury 列印。
+          </span>
+        </div>
+      ) : (
+        <div className="card-box">
+          <span style={{ fontSize: 13 }}>
+            網頁版請按「匯出 .brf 點字壓印檔」交給 Index BrailleApp / Duxbury 列印；如需直接傳送 RAW 至 USB／網絡點字打印機，請使用 Windows / macOS 桌面版。
+          </span>
+        </div>
+      )}
+
+      {statusMsg && (
+        <div className="card-box" role="status" aria-live="polite">
+          {statusMsg}
+        </div>
+      )}
+
+      <div className="preview-page-box" tabIndex={0} aria-label={`第 ${pageIdx + 1} 頁點字預覽`}>
+        {currentPage.lines
+          .map((line, i) => {
+            const num = String(i + 1).padStart(2, ' ');
+            if (viewMode === 'ascii') {
+              return `${num}| ${unicodeBrailleToAscii(line.braille, true)}`;
+            }
+            if (viewMode === 'dual') {
+              return `${num}| ${line.braille}\n   ${line.printPreview}`;
+            }
+            return `${num}| ${line.braille}`;
+          })
+          .join('\n')}
+      </div>
+    </AccessibleModal>
+  );
+}
+
+/* ==================== 7. Modular Table & App Update Center ==================== */
+
+interface UpdatesModalProps {
+  versions: InstalledTableVersions;
+  liblouisWasmVersion: string;
+  onCheckTables: () => Promise<TableUpdateCheckResult>;
+  onApplyTableUpdate: (kind: 'cantonese' | 'english') => Promise<void>;
+  onRollbackTables: () => Promise<void>;
+  onClose: () => void;
+}
+
+export function UpdatesModal({
+  versions,
+  liblouisWasmVersion,
+  onCheckTables,
+  onApplyTableUpdate,
+  onRollbackTables,
+  onClose,
+}: UpdatesModalProps) {
+  const desktop = isTauriDesktop();
+  const [checking, setChecking] = useState(false);
+  const [updatingKind, setUpdatingKind] = useState<string | null>(null);
+  const [checkResult, setCheckResult] = useState<TableUpdateCheckResult | null>(null);
+  const [appUpdate, setAppUpdate] = useState<DesktopAppUpdateInfo | null>(null);
+  const [message, setMessage] = useState('');
+
+  const handleCheckAll = async () => {
+    setChecking(true);
+    setMessage('');
+    try {
+      const res = await onCheckTables();
+      setCheckResult(res);
+      if (desktop) {
+        const appRes = await checkDesktopAppUpdate();
+        setAppUpdate(appRes);
+      }
+      if (!res.cantoneseUpdateAvailable && !res.englishUpdateAvailable) {
+        setMessage('所有中英文點字表目前均為最新版本。');
+      } else {
+        setMessage('已偵測到可用字表更新，請選擇需要更新的項目。');
+      }
+    } catch (err) {
+      setMessage(`檢查更新失敗：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const handleUpdateTable = async (kind: 'cantonese' | 'english') => {
+    setUpdatingKind(kind);
+    setMessage('');
+    try {
+      await onApplyTableUpdate(kind);
+      setMessage(
+        kind === 'cantonese'
+          ? '點心粵語點字字庫已完成更新並即時生效！'
+          : '官方 liblouis 英文點字表已完成更新並即時生效！',
+      );
+      const res = await onCheckTables();
+      setCheckResult(res);
+    } catch (err) {
+      setMessage(`更新失敗：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setUpdatingKind(null);
+    }
+  };
+
+  const handleRollback = async () => {
+    setUpdatingKind('rollback');
+    setMessage('');
+    try {
+      await onRollbackTables();
+      setMessage('已還原至隨程式內建的出廠字表（您的個人自訂詞庫已完整保留）。');
+    } catch (err) {
+      setMessage(`還原失敗：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setUpdatingKind(null);
+    }
+  };
+
+  return (
+    <AccessibleModal
+      title="字表與程式更新中心"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" disabled={updatingKind !== null} onClick={handleRollback}>
+            還原至內建字表
+          </button>
+          <button type="button" className="btn btn-primary" disabled={checking} onClick={handleCheckAll}>
+            {checking ? '檢查中…' : '立即檢查更新'}
+          </button>
+          <button type="button" className="btn" onClick={onClose}>
+            關閉
+          </button>
+        </>
+      }
+    >
+      <div className="card-box">
+        <strong>更新策略說明：</strong>
+        {desktop ? (
+          <span>
+            目前為<strong>桌面版（v{APP_VERSION}）</strong>：點心粵語字庫、官方 liblouis 英文點字表及主程式皆<strong>不會強制自動覆蓋</strong>，完全由您自行選擇是否下載更新。您的個人自訂詞庫永遠獨立保留。
+          </span>
+        ) : (
+          <span>
+            目前為<strong>網頁版（PWA v{APP_VERSION}）</strong>：每次開啟網頁時會於背景<strong>自動檢查並安全更新</strong>最新的點心粵語字庫及官方 liblouis 英文點字表（經 SHA-256 校驗後快取離線使用）。
+          </span>
+        )}
+      </div>
+
+      {message && (
+        <div className="card-box" role="status" aria-live="polite">
+          {message}
+        </div>
+      )}
+
+      <div className="card-box">
+        <div className="row-between">
+          <div>
+            <strong>1. 點心粵語點字字庫（中文）</strong>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+              目前版本：v{versions.cantoneseVersion}（來源：
+              {versions.cantoneseSource === 'cached' ? '已更新本機快取' : '隨程式內建'}）
+              {checkResult && ` ・ 遠端最新：v${checkResult.latestCantoneseVersion}`}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={updatingKind !== null || (checkResult !== null && !checkResult.cantoneseUpdateAvailable)}
+            onClick={() => handleUpdateTable('cantonese')}
+          >
+            {updatingKind === 'cantonese' ? '更新中…' : '更新粵語字庫'}
+          </button>
+        </div>
+      </div>
+
+      <div className="card-box">
+        <div className="row-between">
+          <div>
+            <strong>2. 官方 liblouis 英文及電腦點字表（UEB / US / Comp6 / Comp8）</strong>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+              目前字表版本：v{versions.englishVersion}（WASM 引擎 v{liblouisWasmVersion}，來源：
+              {versions.englishSource === 'cached' ? '已更新本機快取' : '隨程式內建'}）
+              {checkResult && ` ・ 遠端最新：v${checkResult.latestEnglishVersion}`}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={updatingKind !== null || (checkResult !== null && !checkResult.englishUpdateAvailable)}
+            onClick={() => handleUpdateTable('english')}
+          >
+            {updatingKind === 'english' ? '更新中…' : '更新英文點字表'}
+          </button>
+        </div>
+      </div>
+
+      {desktop && (
+        <div className="card-box">
+          <div className="row-between">
+            <div>
+              <strong>3. 點心點譯工具主程式（Windows / macOS）</strong>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                目前版本：v{APP_VERSION}
+                {appUpdate
+                  ? appUpdate.available
+                    ? ` ・ 發現新版：v${appUpdate.latestVersion}`
+                    : ' ・ 已是最新版本'
+                  : ' ・ 請按「立即檢查更新」查詢'}
+              </div>
+            </div>
+            {appUpdate?.available && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={async () => {
+                  try {
+                    await installDesktopAppUpdate();
+                  } catch (err) {
+                    setMessage(`程式更新失敗：${err instanceof Error ? err.message : String(err)}`);
+                  }
+                }}
+              >
+                下載並安裝新版程式
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </AccessibleModal>
+  );
+}
+
+/* ==================== 8. Help & Keyboard Shortcuts (F1) ==================== */
+
+export function HelpModal({ onClose }: { onClose: () => void }) {
+  const mac = isMacPlatform();
+  const mod = mac ? 'Cmd' : 'Ctrl';
+  const alt = mac ? 'Option' : 'Alt';
+
+  const sections: Array<{ title: string; rows: Array<[string, string]> }> = [
+    {
+      title: '編輯區與點字輸入模式（對齊亮點 BRITE）',
+      rows: [
+        ['F6 / Ctrl+Tab', '切換點字編輯區 / 文字編輯區'],
+        [`${alt}+4`, '廣東話點字模式（支援中英數自動混排）'],
+        [`${alt}+1`, '一級美國英文點字模式 (US Grade 1)'],
+        [`${alt}+2`, '二級美國英文點字模式 (US Grade 2)'],
+        [mac ? 'Cmd+Shift+1' : 'Ctrl+Alt+1', '一級統一英文點字模式 (UEB Grade 1)'],
+        [mac ? 'Cmd+Shift+2' : 'Ctrl+Alt+2', '二級統一英文點字模式 (UEB Grade 2)'],
+        [`${alt}+3`, '電腦點字模式 (6 點)'],
+        [mac ? 'Cmd+Shift+3' : 'Ctrl+Alt+3', '電腦點字模式 (8 點)'],
+        [`${alt}+0`, '切換半形 / 全形英數轉換'],
+        [`${alt}+6`, '開關 Perkins 六鍵並擊輸入（F=1 D=2 S=3 J=4 K=5 L=6 Space=空方）'],
+      ],
+    },
+    {
+      title: '翻譯與校對',
+      rows: [
+        ['F11', '自動重新翻譯（保留已鎖定詞元）'],
+        ['Shift+F11', '手動翻譯 / 切換多音字與同音詞候選'],
+        [`${mod}+F11`, '加入／管理自訂詞庫（個人永久詞庫與本文件詞庫）'],
+        ['F12', '鎖定／解鎖目前詞元翻譯'],
+        [`${mod}+[ / ${mod}+]`, '標記手動選取起點 / 落實手動選取'],
+      ],
+    },
+    {
+      title: '排版與檔案操作',
+      rows: [
+        [`${mod}+N / O / S`, '開新檔案 / 開啟舊檔 (.bxb/.brt/.brf/.txt/.docx/.rtf) / 儲存 .bxb'],
+        [`${mod}+Shift+S`, '另存新 .bxb 專案檔'],
+        [`${mod}+P`, '列印預覽 / 點字打印機 RAW 直印 / 匯出 .brf'],
+        [`${mod}+L / E / R`, '段落靠左 / 置中 / 靠右對齊'],
+        ['F8 / Shift+F8', '增加 / 減少首行縮排'],
+        ['F7 / Shift+F7', '增加 / 減少段點（懸掛）縮排'],
+        [`${mod}+Enter`, '於目前段落前插入／取消分頁'],
+        [`${mod}+F / H / G`, '尋找 / 取代 / 跳至指定頁、行、欄'],
+        ['F3 / F4', '尋找下一個 / 全部取代'],
+      ],
+    },
+    {
+      title: '讀屏語音狀態報讀（NVDA / JAWS / VoiceOver）',
+      rows: [
+        [`${alt}+Shift+P`, '語音報讀目前頁碼與總頁數'],
+        [`${alt}+Shift+B`, '語音報讀目前點字模式與六鍵狀態'],
+        [`${alt}+Shift+W`, '語音報讀目前焦點編輯區與檔名'],
+        [`${alt}+Shift+R`, '語音報讀目前段落、行與格數'],
+      ],
+    },
+  ];
+
+  return (
+    <AccessibleModal
+      title="點心點譯工具 — 操作簡介與快捷鍵（F1）"
+      onClose={onClose}
+      footer={
+        <button type="button" className="btn btn-primary" onClick={onClose}>
+          關閉說明
+        </button>
+      }
+    >
+      <p style={{ margin: 0 }}>
+        <strong>點心點譯工具</strong>由 <strong>Dimsum Group</strong> 開發與維護，與同團隊的{' '}
+        <a href="https://www.dimsumbrl.work/" target="_blank" rel="noreferrer">
+          點心粵語點字輸入法（Dimsum Braille IME）
+        </a>
+        共享同一套經香港視障社群反覆校對的 23.5 萬詞粵語點字字庫，並整合官方最新版 liblouis 英文點字引擎。本工具完整保留亮點（BRITE）操作習慣，所有專案一律儲存為{' '}
+        <code>.bxb</code> 檔案（可開啟舊版亮點 <code>.brt</code> 檔並另存為 <code>.bxb</code>）。
+      </p>
+      {sections.map((sec) => (
+        <div key={sec.title}>
+          <h3 style={{ margin: '8px 0 6px', fontSize: 15 }}>{sec.title}</h3>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th style={{ width: '34%' }}>快捷鍵</th>
+                <th>功能說明</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sec.rows.map(([k, desc]) => (
+                <tr key={k}>
+                  <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{k}</td>
+                  <td>{desc}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </AccessibleModal>
+  );
+}

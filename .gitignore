@@ -1,0 +1,24 @@
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+.turbo/
+.cloudflare/
+*.log
+.DS_Store
+Thumbs.db
+
+# Rust / Tauri build artifacts
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+
+# Temporary build cache for liblouis source compilation
+.cache/
+/tmp/
+
+# Large raw source backups (keep compiled assets & source dict in data/ if needed)
+*.msi
+*.exe
+*.dmg
+*.AppImage

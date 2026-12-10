@@ -1,0 +1,174 @@
+/**
+ * Platform Adapter: seamlessly bridges Web Browser (PWA) and Tauri v2 Desktop (Windows/macOS).
+ *
+ * - On Web: uses File Input / Blob downloads, IndexedDB table caching (auto-update enabled),
+ *   and localStorage for custom dictionary & preferences.
+ * - On Desktop (Tauri v2): invokes Rust commands for native file dialogs, Win32/CUPS RAW
+ *   braille embosser printing, user-approved table updates with rollback, and Tauri app updater.
+ */
+
+export interface TauriInvoke {
+  <T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
+}
+
+declare global {
+  interface Window {
+    __TAURI_INTERNALS__?: {
+      invoke: TauriInvoke;
+    };
+  }
+}
+
+export interface PrinterInfo {
+  name: string;
+  isDefault: boolean;
+  driver?: string;
+}
+
+export interface DesktopAppUpdateInfo {
+  available: boolean;
+  currentVersion: string;
+  latestVersion?: string;
+  notes?: string;
+}
+
+export const APP_VERSION = '0.1.0';
+
+/** Remote manifest URL hosted on Dimsum Group's translate.dimsumbrl.work for table updates. */
+export const DEFAULT_REMOTE_MANIFEST_URL =
+  'https://translate.dimsumbrl.work/tables-manifest.json';
+
+export function isTauriDesktop(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__?.invoke);
+}
+
+export function isMacPlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+}
+
+async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!window.__TAURI_INTERNALS__?.invoke) {
+    throw new Error('此功能僅支援桌面版（Windows / macOS）');
+  }
+  return window.__TAURI_INTERNALS__.invoke<T>(cmd, args);
+}
+
+/** Save binary bytes to disk (native save dialog on Desktop, Blob download on Web). */
+export async function saveBytesFile(
+  bytes: Uint8Array,
+  suggestedName: string,
+  mimeType: string,
+  filterLabel: string,
+  extensions: string[],
+): Promise<{ saved: boolean; path?: string }> {
+  if (isTauriDesktop()) {
+    const savedPath = await tauriInvoke<string | null>('save_binary_file', {
+      defaultName: suggestedName,
+      filterName: filterLabel,
+      extensions,
+      data: Array.from(bytes),
+    });
+    return { saved: Boolean(savedPath), path: savedPath ?? undefined };
+  }
+
+  // Browser download
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy.buffer], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = suggestedName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { saved: true, path: suggestedName };
+}
+
+/** Open a file via native Desktop dialog (returns null on cancel; Web uses <input type="file">). */
+export async function openDesktopFileDialog(): Promise<{
+  name: string;
+  path: string;
+  bytes: Uint8Array;
+} | null> {
+  if (!isTauriDesktop()) return null;
+  const res = await tauriInvoke<{ name: string; path: string; data: number[] } | null>(
+    'open_document_file',
+  );
+  if (!res) return null;
+  return { name: res.name, path: res.path, bytes: new Uint8Array(res.data) };
+}
+
+/** Check if Desktop app was launched via OS file association (double-clicking .bxb / .brt / .brf). */
+export async function takeDesktopStartupFile(): Promise<{
+  name: string;
+  path: string;
+  bytes: Uint8Array;
+} | null> {
+  if (!isTauriDesktop()) return null;
+  const res = await tauriInvoke<{ name: string; path: string; data: number[] } | null>(
+    'take_startup_file',
+  );
+  if (!res) return null;
+  return { name: res.name, path: res.path, bytes: new Uint8Array(res.data) };
+}
+
+/** Write `.bxb` directly to an already-known Desktop file path (Ctrl+S quick save). */
+export async function writeDesktopPath(path: string, bytes: Uint8Array): Promise<void> {
+  await tauriInvoke<void>('write_binary_path', { path, data: Array.from(bytes) });
+}
+
+/** List installed OS printers / Braille embossers (Desktop only). */
+export async function listSystemPrinters(): Promise<PrinterInfo[]> {
+  if (!isTauriDesktop()) return [];
+  return tauriInvoke<PrinterInfo[]>('list_printers');
+}
+
+/** Send raw ASCII `.brf` bytes directly to a Braille embosser (Win32 RAW / macOS CUPS RAW). */
+export async function sendRawToEmbosser(
+  printerName: string,
+  jobName: string,
+  brfBytes: Uint8Array,
+): Promise<void> {
+  await tauriInvoke<void>('print_raw_braille', {
+    printerName,
+    jobName,
+    data: Array.from(brfBytes),
+  });
+}
+
+/** Desktop-only persistent table cache helpers (kept separate from bundled tables for safe rollback). */
+export async function desktopReadCachedTable(key: string): Promise<Uint8Array | null> {
+  if (!isTauriDesktop()) return null;
+  const arr = await tauriInvoke<number[] | null>('read_cached_table', { key });
+  return arr ? new Uint8Array(arr) : null;
+}
+
+export async function desktopWriteCachedTable(
+  key: string,
+  version: string,
+  bytes: Uint8Array,
+): Promise<void> {
+  if (!isTauriDesktop()) return;
+  await tauriInvoke<void>('write_cached_table', { key, version, data: Array.from(bytes) });
+}
+
+export async function desktopResetCachedTables(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  await tauriInvoke<void>('reset_cached_tables');
+}
+
+/** Check GitHub Releases for a newer Desktop app version (user-initiated only!). */
+export async function checkDesktopAppUpdate(): Promise<DesktopAppUpdateInfo> {
+  if (!isTauriDesktop()) {
+    return { available: false, currentVersion: APP_VERSION };
+  }
+  return tauriInvoke<DesktopAppUpdateInfo>('check_app_update');
+}
+
+/** Install a user-approved Desktop app update (Desktop only). */
+export async function installDesktopAppUpdate(): Promise<void> {
+  await tauriInvoke<void>('install_app_update');
+}

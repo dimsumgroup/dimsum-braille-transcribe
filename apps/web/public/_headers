@@ -1,0 +1,11 @@
+/tables-manifest.json
+  Access-Control-Allow-Origin: *
+  Cache-Control: no-cache, must-revalidate
+
+/tables/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=31536000, immutable
+
+/liblouis/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=31536000, immutable

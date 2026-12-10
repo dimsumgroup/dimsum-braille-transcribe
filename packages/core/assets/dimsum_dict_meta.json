@@ -1,0 +1,27 @@
+{
+  "id": "dimsum-cantonese-braille",
+  "name": "點心粵語點字字庫",
+  "version": "7.0.1",
+  "sourceVersion": "7.0",
+  "sourceNote": "2026-11-21 新增粵語用字，新增香港地名，新增常用字，刪除錯字",
+  "builtAt": "2026-12-10T03:22:15Z",
+  "entryCount": 235172,
+  "uniqueSingleChars": 23612,
+  "uniqueMultiCharWords": 210589,
+  "singleCellZeroInitialChars": 312,
+  "rawSizeBytes": 4562704,
+  "gzipSizeBytes": 1899484,
+  "sha256": "7a771057a699d078a351fb28bac366489ffc6958a57c83639040fbfeea18fb07",
+  "rawSha256": "c2f2888f201d34ebcb076d0a6151ea8c81154395a3a0877a80801d8e39816b43",
+  "stats": {
+    "raw_rows": 235301,
+    "dropped_hash_shortcuts": 70,
+    "dropped_pua": 40,
+    "dropped_non_cjk_punct": 39,
+    "dropped_explicit": 1,
+    "fixed_explicit": 1,
+    "fixed_resplit": 24,
+    "deduped": 9,
+    "added_from_zhhk": 30
+  }
+}

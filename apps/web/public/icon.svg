@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="點心點譯工具圖示">
+  <rect width="128" height="128" rx="24" fill="#1b365d" />
+  <!-- Braille cell for 點 initial t (dots 2-3-4-5) + 心 dots aesthetic -->
+  <circle cx="44" cy="36" r="10" fill="#f5c451" opacity="0.32" />
+  <circle cx="44" cy="64" r="11" fill="#f5c451" />
+  <circle cx="44" cy="92" r="11" fill="#f5c451" />
+  <circle cx="84" cy="36" r="11" fill="#ffffff" />
+  <circle cx="84" cy="64" r="11" fill="#ffffff" />
+  <circle cx="84" cy="92" r="10" fill="#ffffff" opacity="0.32" />
+</svg>

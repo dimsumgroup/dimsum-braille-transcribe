@@ -1,0 +1,29 @@
+{
+  "name": "@dimsum/core",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "點心點譯工具核心引擎 — 粵語點字雙向轉譯、liblouis WASM 英文點字、無拆字排版與 .bxb/.brt/.brf/.docx/.rtf 編解碼",
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}

@@ -1,0 +1,27 @@
+[package]
+name = "dimsum-braille-translator"
+version = "0.1.0"
+description = "點心點譯工具（Dimsum Braille Translator）— 跨平台粵語及英文雙向點字轉譯編輯工具"
+authors = ["Dimsum Group <https://www.dimsumbrl.work/>"]
+license = "MIT"
+repository = "https://github.com/dimsumgroup/dimsum-braille-translator"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "dimsum_braille_translator_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+[dev-dependencies]
+tempfile = "3"

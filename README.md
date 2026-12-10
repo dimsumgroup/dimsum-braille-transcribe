@@ -1,0 +1,149 @@
+# 點心點譯工具（Dimsum Braille Translator）
+
+**點心點譯工具**是由 **[Dimsum Group](https://www.dimsumbrl.work/)** 開發的開源跨平台（**網頁版 PWA + Windows + macOS**）粵語及英文雙向點字轉譯編輯工具，與同團隊開發的 **[點心粵語點字輸入法（Dimsum Braille IME）](https://github.com/dimsumgroup/dimsum-braille-ime)** 一脈相承，共享同一套經香港視障社群反覆校對的粵語點字核心字庫。
+
+- **網頁免安裝版（PWA）**：<https://translate.dimsumbrl.work>
+- **點心粵語點字輸入法官網**：<https://www.dimsumbrl.work/>
+- **桌面版下載（Windows / macOS）**：見 [GitHub Releases](https://github.com/dimsumgroup/dimsum-braille-translator/releases)
+
+本專案延續香港盲人社群長期熟悉的**亮點（BRITE）**操作流程與快捷鍵，結合 23.5 萬詞**點心粵語點字字庫**與最新官方 **liblouis v3.40.0** 英文／電腦點字引擎，並全面針對螢幕閱讀器（NVDA、JAWS、VoiceOver）及點字顯示器（Refreshable Braille Display）優化。
+
+> **English Summary**: *Dimsum Braille Translator* (by **Dimsum Group**, creators of [Dimsum Braille IME](https://www.dimsumbrl.work/)) is an open-source, screen-reader-first Cantonese & English bidirectional Braille translation editor for **Web (PWA at https://translate.dimsumbrl.work), Windows, and macOS**. It preserves the familiar workflow and hotkeys of HKBU's legacy BRITE tool while upgrading to the curated Dimsum Cantonese Braille dictionary (235,172 entries) and official `liblouis v3.40.0` (UEB G1/G2, US G1/G2, Comp6, Comp8) compiled to WebAssembly.
+
+---
+
+## 核心特色
+
+- **精準粵語雙向點字引擎（點心字庫）**
+  - 收錄 **235,172 條**經點心團隊校對的香港粵語點字單字與詞組（完整清除舊版 `#` 快捷碼、PUA 造字區殘留與簡體字）。
+  - 嚴格遵循香港粵語點字摸讀規範：**零聲母第一／七聲單格字**（如「安 `⠝`」、「屋 `⠟`」、「伊 `⠊`」、「於 `⠹`」等 312 字）在點字輸出與壓印排版中自動保留一個尾隨空方（`⠀`），同時於內部保留逐字對齊資訊，自動換行絕不拆斷單一中文字。
+  - 內建多音詞、專有名詞修正與**個人／文件自訂詞庫**（最高優先級，獨立儲存，永不被字表更新覆蓋）。
+- **最新官方英文與電腦點字引擎（liblouis v3.40.0 WASM）**
+  - 完整引入官方 `liblouis v3.40.0` 及全部相依表檔，支援 **UEB Grade 1 / Grade 2**、**US English Grade 1 / Grade 2**、**6 點電腦點字（Comp6）**與**8 點電腦點字（Comp8）**雙向轉譯。
+- **雙視窗即時同步 ＋ Perkins 六鍵點字輸入**
+  - **文字編輯區**與**點字編輯區**（預設輸出標準 **Unicode 點字 `U+2800–U+28FF`**，點字顯示器直接精準摸讀，亦可切換 NABCC ASCII 檢視）雙向即時同步。
+  - 內建 **Perkins 六鍵點字輸入模式**（`Alt+6` 開關：`F / D / S` 對應 1/2/3 點，`J / K / L` 對應 4/5/6 點，`Space` 空方），在無點字鍵盤的一般筆電上也能高速輸入 6 點點字。
+- **專屬 `.bxb` 專案檔 ＋ 向下相容舊版亮點 `.brt`**
+  - 支援直接開啟並無損匯入舊版亮點 **`.brt`** 專案檔（自動處理 BRITE 雙 ASCII 編碼差異、頁首 `$page` 與段落縮排），但**儲存時一律儲存為新版 `.bxb` 專案檔**，不覆蓋舊檔。
+  - 同時支援匯入 **`.docx`（Word）**、**`.rtf`**、**`.brf` / `.brl`**、**`.txt`（UTF-8 / UTF-16 / Big5-HKSCS）**，以及匯出 **`.brf` 點字壓印檔**、**Unicode 點字 `.txt`** 與**純文字 `.txt`**。
+- **雙重列印方式（Embosser RAW 直印 ＋ `.brf` 匯出）**
+  - 內建點字自動斷行分頁預覽（預設 40 格 × 26 行、首行縮排 2 格、頁首右上角頁碼，可自由自訂）。
+  - **Windows / macOS 桌面版**支援直接以 **RAW 模式**傳送 7-bit ASCII BRF 至點字打印機（Windows 使用原生 Win32 `winspool.drv`，macOS 使用 CUPS `lp -o raw`），亦支援匯出 `.brf` 交由 Index BrailleApp 或 Duxbury 列印。
+- **模組化獨立更新機制（網頁自動、桌面自主）**
+  - **網頁版（PWA）**：每次開啟自動檢查 `tables-manifest.json`，背景下載並經 SHA-256 校驗後自動更新最新的點心粵語字庫與官方 liblouis 英文點字表，並支援離線快取使用。
+  - **桌面版（Windows / macOS）**：點心粵語字庫、官方 liblouis 英文點字表與主程式版本皆**不會強制覆蓋**，使用者可於「**字表與程式更新中心**」逐項自由選擇更新，並可隨時一鍵還原至內建出廠字表。
+
+---
+
+## 常用快捷鍵（延續亮點 BRITE 習慣，並避開 macOS VoiceOver 衝突）
+
+| 功能 | Windows | macOS |
+| :--- | :--- | :--- |
+| 切換文字編輯區 ↔ 點字編輯區 | `F6` 或 `Ctrl+Tab` | `F6` 或 `Cmd+Tab` |
+| 切換點字模式（文字/粵語/二級/一級/六點/八點） | `Alt+0` / `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4` | `Option+0` – `Option+4` |
+| 切換 Perkins 六鍵點字輸入模式 | `Alt+6` | `Option+6` |
+| 切換英文子表（UEB 2級 / UEB 1級 / US 2級） | `Ctrl+Alt+1` / `2` / `3` | `Cmd+Shift+1` / `2` / `3` |
+| 開新檔案 / 開啟檔案 / 儲存 `.bxb` / 另存 `.bxb` | `Ctrl+N` / `O` / `S` / `Ctrl+Shift+S` | `Cmd+N` / `O` / `S` / `Cmd+Shift+S` |
+| 列印預覽與點字壓印（RAW / `.brf`） | `Ctrl+P` | `Cmd+P` |
+| 段落對齊（靠左 / 置中 / 靠右） | `Ctrl+L` / `Ctrl+E` / `Ctrl+R` | `Cmd+L` / `Cmd+E` / `Cmd+R` |
+| 減少 / 增加首行縮排 | `F7` / `Shift+F7` | `F7` / `Shift+F7` |
+| 減少 / 增加段點（懸掛）縮排 | `F8` / `Shift+F8` | `F8` / `Shift+F8` |
+| 插入或取消段前分頁 | `Ctrl+Enter` | `Cmd+Enter` |
+| 設定 / 取消選取標記 | `F11` / `Ctrl+F11` | `F11` / `Cmd+F11` |
+| 手動翻譯片語（逐句校對） | `Shift+F11` | `Shift+F11` |
+| 自訂詞庫（個人 / 文件） | `F12` | `F12` |
+| 尋找 / 尋找下一個 / 取代 / 前往頁行欄 | `Ctrl+F` / `F3` / `Ctrl+H` / `Ctrl+G` | `Cmd+F` / `F3` / `Cmd+H` / `Cmd+G` |
+| 報讀目前位置 / 點字格數 / 字數 / 點字模式 | `Alt+Shift+P` / `B` / `W` / `R` | `Option+Shift+P` / `B` / `W` / `R` |
+| 切換全形轉半形 | `F4` | `F4` |
+| 快捷鍵與操作說明 | `F1` | `F1` |
+
+---
+
+## 專案架構（Monorepo）
+
+```text
+dimsum-braille-translator/
+├── data/sources/                  # 點心粵語字庫原始檔與香港參考字表
+├── scripts/
+│   ├── build_dict.py              # 粵語字庫清洗、單格字空方校驗與 Gzip 編譯管線
+│   ├── build_liblouis_wasm.sh     # 官方 liblouis v3.40.0 Emscripten WASM 編譯腳本
+│   ├── liblouis_wasm_bridge.c     # UCS-4 Unicode 點字雙向轉譯 C Bridge
+│   └── build_manifest.py          # 產生 SHA-256 校驗之 tables-manifest.json
+├── packages/core/                 # @dimsum/core：純 TypeScript 雙向引擎、排版與檔案編解碼器
+│   ├── src/cantonese/             # 點心粵語正向／反向轉譯引擎、標點與單格字處理
+│   ├── src/english/               # liblouis WASM 英文與電腦點字引擎
+│   ├── src/translator/            # 中英混排智慧分詞與雙向同步協調器
+│   ├── src/document/              # .bxb 文件模型與 40×26 點字自動換行分頁引擎
+│   ├── src/codecs/                # .bxb / .brt（僅讀取）/ .brf / .txt / .docx / .rtf
+│   └── src/updates/               # 字表版本比對與 WebCrypto SHA-256 驗證
+├── apps/web/                      # @dimsum/web：無障礙 React + Vite PWA 網頁版前端
+└── apps/desktop/                  # @dimsum/desktop：Tauri v2 Windows / macOS 原生桌面包裝
+    └── src-tauri/src/
+        ├── printer.rs             # Win32 winspool.drv & macOS/Linux CUPS RAW 點字直印
+        ├── storage.rs             # 桌面字表快取原子寫入與安全還原
+        ├── updater.rs             # GitHub Releases 自主檢查更新模組
+        └── lib.rs                 # 原生檔案對話框、.bxb/.brt 檔案關聯與 IPC 命令
+```
+
+---
+
+## 開發與建置指南
+
+### 環境需求
+- **Node.js 22+** 與 **pnpm 10+**
+- **Python 3.12+**（建置粵語字庫與 manifest）
+- **Rust 1.77+**（僅建置桌面版時需要）
+- **Emscripten**（僅更新並重新編譯官方 `liblouis` WASM 時需要）
+
+### 快速啟動（網頁版）
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm dev
+```
+
+### 重新建置字庫與字表清單（當點心字庫或官方 liblouis 更新時）
+
+```bash
+# 1. 清洗並驗證點心粵語字庫
+pnpm build:dict
+
+# 2. （可選）從官方來源重新編譯最新 liblouis WASM 與英文點字表
+LIBLOUIS_VERSION=3.40.0 pnpm build:liblouis
+
+# 3. 更新 SHA-256 tables-manifest.json 並同步至網頁版 public/
+pnpm build:manifest
+```
+
+### 建置 Windows / macOS 桌面版（Tauri v2）
+
+```bash
+# 執行 Rust 單元測試
+pnpm --filter @dimsum/desktop test:rust
+
+# 啟動桌面開發模式
+pnpm --filter @dimsum/desktop dev
+
+# 建置本機平台安裝檔（Windows .msi/.exe 或 macOS .dmg）
+pnpm --filter @dimsum/desktop build
+```
+
+### 部署網頁版至 Cloudflare Workers（`translate.dimsumbrl.work`）
+
+```bash
+pnpm build
+CLOUDFLARE_API_TOKEN=<token> CLOUDFLARE_ACCOUNT_ID=<account_id> pnpm --filter @dimsum/web run cf:deploy
+```
+
+> 推送至 `main` 分支時，若已於 GitHub Repository Secrets 設定 `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID`，`.github/workflows/deploy-web.yml` 亦會自動重新驗證字庫、建置 PWA 並部署至 `https://translate.dimsumbrl.work`。
+
+---
+
+## 授權與第三方聲明
+
+- 本專案程式碼以 **MIT License** 開源（詳見 [`LICENSE`](./LICENSE)）。
+- 內嵌之英文與電腦點字轉譯引擎 **[liblouis](https://github.com/liblouis/liblouis)**（獨立編譯為 `liblouis.wasm` 動態載入模組）及其官方點字表採用 **GNU LGPL v2.1 or later** 授權；您可依 LGPL 條款自由替換或重新編譯 `liblouis.wasm`。
+- 點心粵語點字字庫由 **[Dimsum Group](https://www.dimsumbrl.work/)**（點心粵語點字輸入法團隊）維護。

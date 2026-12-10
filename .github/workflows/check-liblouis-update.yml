@@ -1,0 +1,43 @@
+name: Check Official liblouis Table Updates
+
+on:
+  schedule:
+    # Run on the 1st of every month at 04:00 UTC
+    - cron: '0 4 1 * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  check-liblouis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compare bundled liblouis version against upstream latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CURRENT=$(jq -r '.version' packages/core/assets/liblouis/english-tables-meta.json)
+          LATEST_TAG=$(curl -fsSL https://api.github.com/repos/liblouis/liblouis/releases/latest | jq -r '.tag_name')
+          LATEST="${LATEST_TAG#v}"
+          echo "Bundled liblouis: $CURRENT | Upstream latest: $LATEST"
+          if [ "$CURRENT" != "$LATEST" ] && [ -n "$LATEST" ] && [ "$LATEST" != "null" ]; then
+            EXISTING=$(gh issue list --search "liblouis $LATEST in:title" --state open --json number --jq 'length')
+            if [ "$EXISTING" -eq 0 ]; then
+              gh issue create \
+                --title "官方 liblouis 新版本可供更新：v$LATEST（目前為 v$CURRENT）" \
+                --body "偵測到上游官方 [liblouis/liblouis](https://github.com/liblouis/liblouis/releases/tag/$LATEST_TAG) 已發佈 **v$LATEST**（目前專案內建為 v$CURRENT）。
+
+          更新步驟：
+          \`\`\`bash
+          LIBLOUIS_VERSION=$LATEST pnpm build:liblouis
+          pnpm build:manifest
+          pnpm test && pnpm build
+          \`\`\`
+
+          推送至 \`main\` 後，網頁版將自動更新最新官方英文點字表，桌面版亦會在「字表與程式更新中心」提供使用者自由選擇更新。"
+            fi
+          fi

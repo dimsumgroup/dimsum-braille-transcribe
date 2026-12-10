@@ -1,0 +1,32 @@
+{
+  "name": "@dimsum/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "點心點譯工具前端與 PWA 網頁版（同時作為 Windows / macOS Tauri v2 桌面介面）",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173",
+    "cf:deploy:dry-run": "cf deploy dist --dry-run",
+    "cf:deploy": "cf deploy dist",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@dimsum/core": "workspace:*",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "cf": "^1.0.0",
+    "typescript": "^5.8.0",
+    "vite": "^6.3.5",
+    "vite-plugin-pwa": "^1.0.0",
+    "vitest": "^3.1.0"
+  }
+}

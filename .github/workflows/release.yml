@@ -1,0 +1,65 @@
+name: Release Desktop Installers (Windows & macOS)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-desktop:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: '--target universal-apple-darwin'
+          - platform: windows-latest
+            args: ''
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Tauri v2 Desktop Installer & Upload Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/desktop
+          tagName: ${{ github.ref_name }}
+          releaseName: '點心點譯工具 ${{ github.ref_name }}'
+          releaseBody: |
+            ## 點心點譯工具（Dimsum Braille Translator）${{ github.ref_name }}
+
+            - **Windows**：下載 `.msi` 或 `.exe` 安裝檔
+            - **macOS (Apple Silicon & Intel 通用版)**：下載 `.dmg` 映像檔
+            - **網頁免安裝版 (PWA)**：可直接於瀏覽器使用並自動更新中英文點字表
+
+            > 桌面版主程式、點心粵語字庫與官方 liblouis 英文點字表皆可於程式內「字表與程式更新中心」獨立選擇更新。
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}

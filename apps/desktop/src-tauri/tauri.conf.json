@@ -1,0 +1,78 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "點心點譯工具",
+  "version": "0.1.0",
+  "identifier": "org.dimsumgroup.braille-translator",
+  "build": {
+    "beforeDevCommand": "pnpm --filter @dimsum/web dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "pnpm --filter @dimsum/core build && pnpm --filter @dimsum/web build",
+    "frontendDist": "../../web/dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "點心點譯工具",
+        "width": 1180,
+        "height": 780,
+        "minWidth": 720,
+        "minHeight": 520,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: data:; connect-src 'self' https://translate.dimsumbrl.work https://dimsumgroup.github.io https://api.github.com https://github.com;"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "Dimsum Group",
+    "copyright": "Copyright (c) 2026 Dimsum Group. MIT License (liblouis LGPL-2.1+).",
+    "category": "Utility",
+    "shortDescription": "點心粵語及英文雙向點字轉譯編輯工具",
+    "longDescription": "開源跨平台粵語及英文雙向點字轉譯編輯工具，支援點心粵語字庫、官方 liblouis 英文點字表、Perkins 六鍵輸入、.bxb 專案檔與亮點 .brt 匯入，以及點字壓印機 RAW 直印。",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["bxb"],
+        "name": "點心點譯工具專案檔",
+        "description": "點心點譯工具雙向點字專案檔 (.bxb)",
+        "mimeType": "application/vnd.dimsum.bxb+gzip",
+        "role": "Editor"
+      },
+      {
+        "ext": ["brt"],
+        "name": "亮點舊版專案檔",
+        "description": "亮點舊版點字專案檔（匯入後將儲存為 .bxb）",
+        "mimeType": "application/x-brite-brt",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["brf", "brl"],
+        "name": "點字壓印檔 (BRF)",
+        "description": "Braille Ready Format 點字壓印檔",
+        "mimeType": "text/plain",
+        "role": "Editor"
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["TradChinese", "English"]
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}

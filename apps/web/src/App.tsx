@@ -1,0 +1,1765 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+} from 'react';
+import {
+  BRAILLE_MODES,
+  BXB_MIME_TYPE,
+  asciiToUnicodeBraille,
+  createEmptyDocument,
+  documentToBrailleText,
+  documentToPrintText,
+  encodeBxb,
+  exportBrf,
+  exportPlainText,
+  exportUnicodeBrailleText,
+  formatDocument,
+  nextId,
+  unicodeBrailleToAscii,
+  type BrailleMode,
+  type BxbDocument,
+  type CustomDictEntry,
+  type EnglishBrailleMode,
+  type PageLayout,
+  type Paragraph,
+  type ParagraphAlign,
+} from '@dimsum/core';
+import {
+  CustomDictModal,
+  FindReplaceModal,
+  GoToModal,
+  HelpModal,
+  LayoutModal,
+  ManualTranslateModal,
+  PrintPreviewModal,
+  UpdatesModal,
+} from './components/Dialogs';
+import { MenuBar, type MenuGroup } from './components/MenuBar';
+import { usePerkinsInput } from './hooks/usePerkinsInput';
+import { engineService } from './services/engineService';
+import {
+  APP_VERSION,
+  isMacPlatform,
+  isTauriDesktop,
+  openDesktopFileDialog,
+  saveBytesFile,
+  takeDesktopStartupFile,
+  writeDesktopPath,
+} from './services/platform';
+import { checkForTableUpdates, type InstalledTableVersions } from './services/tableStore';
+
+type ActivePane = 'text' | 'braille';
+type ThemeMode = 'light' | 'dark' | 'high-contrast';
+type ActiveDialog =
+  | null
+  | 'manual'
+  | 'customDict'
+  | 'find'
+  | 'replace'
+  | 'goto'
+  | 'layout'
+  | 'print'
+  | 'updates'
+  | 'help';
+
+function getLineAndCol(value: string, offset: number): { paraIdx: number; colOffset: number } {
+  const safe = Math.max(0, Math.min(offset, value.length));
+  const before = value.slice(0, safe);
+  const lines = before.split('\n');
+  return {
+    paraIdx: lines.length - 1,
+    colOffset: lines[lines.length - 1]?.length ?? 0,
+  };
+}
+
+function findPhraseIndexAtOffset(
+  para: Paragraph | undefined,
+  colOffset: number,
+  inBraille: boolean,
+  asciiView: boolean,
+): number {
+  if (!para || para.phrases.length === 0) return -1;
+  let acc = 0;
+  for (let i = 0; i < para.phrases.length; i++) {
+    const ph = para.phrases[i]!;
+    const seg = inBraille
+      ? asciiView
+        ? unicodeBrailleToAscii(ph.braille, false)
+        : ph.braille
+      : ph.text;
+    const len = seg.length;
+    if (colOffset <= acc + len) return i;
+    acc += len;
+  }
+  return para.phrases.length - 1;
+}
+
+export function App() {
+  const mac = isMacPlatform();
+  const desktop = isTauriDesktop();
+  const modLabel = mac ? 'Cmd' : 'Ctrl';
+  const altLabel = mac ? 'Option' : 'Alt';
+
+  // Engine boot state
+  const [engineReady, setEngineReady] = useState(false);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [versions, setVersions] = useState<InstalledTableVersions | null>(null);
+  const [liblouisWasmVersion, setLiblouisWasmVersion] = useState('');
+  const [dictEntryCount, setDictEntryCount] = useState(0);
+  const [updateBanner, setUpdateBanner] = useState<{ text: string; warn?: boolean } | null>(null);
+
+  // Document state + Undo/Redo history
+  const [doc, setDoc] = useState<BxbDocument>(() => createEmptyDocument('未命名文件'));
+  const [undoStack, setUndoStack] = useState<BxbDocument[]>([]);
+  const [redoStack, setRedoStack] = useState<BxbDocument[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const [currentBxbPath, setCurrentBxbPath] = useState<string | null>(null);
+
+  // Editor & Mode state
+  const [activePane, setActivePane] = useState<ActivePane>('text');
+  const [brailleMode, setBrailleMode] = useState<BrailleMode>('C');
+  const [englishSubMode, setEnglishSubMode] = useState<EnglishBrailleMode>('ueb-g2');
+  const [fullWidthToHalfWidth, setFullWidthToHalfWidth] = useState(true);
+  const [perkinsEnabled, setPerkinsEnabled] = useState(false);
+  const [brailleAsciiView, setBrailleAsciiView] = useState(false);
+  const [splitLayout, setSplitLayout] = useState<'stack' | 'side'>('stack');
+  const [theme, setTheme] = useState<ThemeMode>('light');
+  const [fontScale, setFontScale] = useState(100);
+
+  // Cursor & active phrase tracking
+  const [activeParaIdx, setActiveParaIdx] = useState(0);
+  const [activeColOffset, setActiveColOffset] = useState(0);
+  const [activePhraseIdx, setActivePhraseIdx] = useState(0);
+  const [selectionMark, setSelectionMark] = useState<number | null>(null);
+
+  // Find/Replace state
+  const [findQuery, setFindQuery] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const [activeDialog, setActiveDialog] = useState<ActiveDialog>(null);
+  const [userCustomDict, setUserCustomDict] = useState<CustomDictEntry[]>([]);
+
+  // ARIA live announcer state
+  const [liveMessage, setLiveMessage] = useState('');
+  const announceSeqRef = useRef(0);
+
+  // Refs for editors & file input
+  const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
+  const brailleAreaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const announce = useCallback((msg: string) => {
+    // Append invisible alternating space so identical consecutive announcements are still spoken by NVDA/VoiceOver
+    announceSeqRef.current++;
+    const suffix = announceSeqRef.current % 2 === 0 ? '\u200B' : '';
+    setLiveMessage(msg + suffix);
+  }, []);
+
+  // Apply theme & font scale to document root
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.style.setProperty('--editor-font-size', `${Math.round((18 * fontScale) / 100)}px`);
+    document.documentElement.style.setProperty('--braille-font-size', `${Math.round((22 * fontScale) / 100)}px`);
+  }, [theme, fontScale]);
+
+  // Boot dictionary + liblouis v3.40.0 WASM engine
+  useEffect(() => {
+    let cancelled = false;
+    engineService
+      .initialize()
+      .then((res) => {
+        if (cancelled) return;
+        setVersions(res.versions);
+        setLiblouisWasmVersion(res.liblouisWasmVersion);
+        setDictEntryCount(res.dictEntryCount);
+        setUserCustomDict(engineService.loadUserCustomDict());
+        setEngineReady(true);
+
+        if (res.autoUpdatedTables.length > 0) {
+          const msg = `網頁版已自動更新字表：${res.autoUpdatedTables.join('、')}`;
+          setUpdateBanner({ text: msg });
+          announce(msg);
+        } else {
+          announce(
+            `點心點譯工具已就緒，粵語字庫 ${res.dictEntryCount.toLocaleString()} 詞，官方 liblouis v${res.liblouisWasmVersion} 已載入。`,
+          );
+        }
+
+        // Desktop: optionally check for available updates gently without auto-installing!
+        if (desktop) {
+          checkForTableUpdates(res.versions)
+            .then(({ check }) => {
+              if (cancelled) return;
+              const avail: string[] = [];
+              if (check.cantoneseUpdateAvailable) {
+                avail.push(`點心粵語字庫 v${check.latestCantoneseVersion}`);
+              }
+              if (check.englishUpdateAvailable) {
+                avail.push(`官方 liblouis 英文點字表 v${check.latestEnglishVersion}`);
+              }
+              if (avail.length > 0) {
+                setUpdateBanner({
+                  text: `發現新字表可供選擇更新：${avail.join('、')}（請開啟「字表與程式更新中心」決定是否更新）`,
+                  warn: true,
+                });
+              }
+            })
+            .catch(() => {
+              // Offline desktop is completely fine
+            });
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setBootError(err instanceof Error ? err.message : String(err));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [announce, desktop]);
+
+  // Derived print text, braille display text, and formatted pages
+  const printText = useMemo(() => documentToPrintText(doc), [doc]);
+  const brailleUnicodeText = useMemo(() => documentToBrailleText(doc), [doc]);
+  const brailleDisplayText = useMemo(
+    () => (brailleAsciiView ? unicodeBrailleToAscii(brailleUnicodeText, false) : brailleUnicodeText),
+    [brailleUnicodeText, brailleAsciiView],
+  );
+
+  const formatted = useMemo(() => formatDocument(doc), [doc]);
+  const totalPages = formatted.pages.length;
+  const currentParaLoc = formatted.paragraphLocations[Math.min(activeParaIdx, formatted.paragraphLocations.length - 1)] ?? {
+    page: 1,
+    line: 1,
+    column: 1,
+  };
+
+  const commitDocument = useCallback(
+    (updater: (prev: BxbDocument) => BxbDocument, markDirty = true) => {
+      setDoc((prev) => {
+        const next = updater(prev);
+        if (next === prev) return prev;
+        setUndoStack((s) => [...s.slice(-49), prev]);
+        setRedoStack([]);
+        if (markDirty) setDirty(true);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((stack) => {
+      if (stack.length === 0) return stack;
+      const previous = stack[stack.length - 1]!;
+      setRedoStack((r) => [...r, doc]);
+      setDoc(previous);
+      setDirty(true);
+      announce('已復原上一步');
+      return stack.slice(0, -1);
+    });
+  }, [doc, announce]);
+
+  const handleRedo = useCallback(() => {
+    setRedoStack((stack) => {
+      if (stack.length === 0) return stack;
+      const next = stack[stack.length - 1]!;
+      setUndoStack((u) => [...u, doc]);
+      setDoc(next);
+      setDirty(true);
+      announce('已重做');
+      return stack.slice(0, -1);
+    });
+  }, [doc, announce]);
+
+  // --- Forward sync: Print Text Editor -> Braille Editor ---
+  const handlePrintTextChange = useCallback(
+    (newText: string) => {
+      if (!engineReady) return;
+      const newLines = newText.split('\n');
+      commitDocument((prev) => {
+        const nextParas: Paragraph[] = newLines.map((lineText, idx) => {
+          const existing = prev.paragraphs[idx];
+          const existingText = existing ? existing.phrases.map((ph) => ph.text).join('') : null;
+          if (existing && existingText === lineText) {
+            return existing;
+          }
+          const phrases = engineService.translator.translateParagraphForward(lineText, {
+            mode: brailleMode,
+            englishSubMode,
+            fullWidthToHalfWidth,
+          });
+          return {
+            id: existing?.id ?? nextId('p'),
+            align: existing?.align ?? 'left',
+            firstLineIndent: existing?.firstLineIndent,
+            hangingIndent: existing?.hangingIndent,
+            pageBreakBefore: existing?.pageBreakBefore,
+            phrases,
+          };
+        });
+        return { ...prev, paragraphs: nextParas };
+      });
+    },
+    [engineReady, brailleMode, englishSubMode, fullWidthToHalfWidth, commitDocument],
+  );
+
+  // --- Reverse sync: Braille Editor -> Print Text Editor ---
+  const handleBrailleTextChange = useCallback(
+    (newRawBraille: string) => {
+      if (!engineReady) return;
+      const unicodeFull = brailleAsciiView
+        ? newRawBraille
+            .split('\n')
+            .map((l) => asciiToUnicodeBraille(l))
+            .join('\n')
+        : newRawBraille;
+
+      const newLines = unicodeFull.split('\n');
+      commitDocument((prev) => {
+        const nextParas: Paragraph[] = newLines.map((lineBrl, idx) => {
+          const existing = prev.paragraphs[idx];
+          const existingBrl = existing
+            ? existing.phrases.map((ph) => (ph.braille === '$page' ? '' : ph.braille)).join('')
+            : null;
+          if (existing && existingBrl === lineBrl) {
+            return existing;
+          }
+          const phrases = engineService.translator.translateParagraphReverse(lineBrl, {
+            mode: brailleMode,
+            englishSubMode,
+          });
+          return {
+            id: existing?.id ?? nextId('p'),
+            align: existing?.align ?? 'left',
+            firstLineIndent: existing?.firstLineIndent,
+            hangingIndent: existing?.hangingIndent,
+            pageBreakBefore: existing?.pageBreakBefore,
+            phrases,
+          };
+        });
+        return { ...prev, paragraphs: nextParas };
+      });
+    },
+    [engineReady, brailleAsciiView, brailleMode, englishSubMode, commitDocument],
+  );
+
+  // --- Perkins 6-key chorded braille char insertion ---
+  const handlePerkinsInsert = useCallback(
+    (unicodeBrailleChar: string) => {
+      const el = brailleAreaRef.current;
+      if (!el) return;
+      const insertStr = brailleAsciiView
+        ? unicodeBrailleToAscii(unicodeBrailleChar, false)
+        : unicodeBrailleChar;
+      const start = el.selectionStart ?? brailleDisplayText.length;
+      const end = el.selectionEnd ?? start;
+      const updated = brailleDisplayText.slice(0, start) + insertStr + brailleDisplayText.slice(end);
+      handleBrailleTextChange(updated);
+      const nextCaret = start + insertStr.length;
+      requestAnimationFrame(() => {
+        el.setSelectionRange(nextCaret, nextCaret);
+      });
+    },
+    [brailleAsciiView, brailleDisplayText, handleBrailleTextChange],
+  );
+
+  const perkins = usePerkinsInput(perkinsEnabled && activePane === 'braille', handlePerkinsInsert);
+
+  // --- Cursor tracking ---
+  const updateCursorState = useCallback(
+    (pane: ActivePane, value: string, caretOffset: number) => {
+      const { paraIdx, colOffset } = getLineAndCol(value, caretOffset);
+      setActiveParaIdx(paraIdx);
+      setActiveColOffset(colOffset);
+      const para = doc.paragraphs[paraIdx];
+      const phIdx = findPhraseIndexAtOffset(para, colOffset, pane === 'braille', brailleAsciiView);
+      if (phIdx >= 0) setActivePhraseIdx(phIdx);
+    },
+    [doc.paragraphs, brailleAsciiView],
+  );
+
+  // --- Translation Actions (F11 / Shift+F11 / Ctrl+F11 / F12) ---
+  const handleAutoRetranslate = useCallback(() => {
+    if (!engineReady) return;
+    commitDocument((prev) => ({
+      ...prev,
+      paragraphs: prev.paragraphs.map((p) =>
+        engineService.translator.retranslateParagraphRespectingLocks(p, {
+          mode: brailleMode,
+          englishSubMode,
+          fullWidthToHalfWidth,
+        }),
+      ),
+    }));
+    announce('已完成全文自動重新翻譯（已鎖定詞元保持不變）');
+  }, [engineReady, brailleMode, englishSubMode, fullWidthToHalfWidth, commitDocument, announce]);
+
+  const handleToggleLockPhrase = useCallback(() => {
+    const para = doc.paragraphs[activeParaIdx];
+    const ph = para?.phrases[activePhraseIdx];
+    if (!para || !ph) {
+      announce('目前游標位置沒有可鎖定的詞元');
+      return;
+    }
+    const nextLocked = !ph.locked;
+    commitDocument((prev) => ({
+      ...prev,
+      paragraphs: prev.paragraphs.map((p, pIdx) =>
+        pIdx !== activeParaIdx
+          ? p
+          : {
+              ...p,
+              phrases: p.phrases.map((item, i) =>
+                i === activePhraseIdx ? { ...item, locked: nextLocked || undefined } : item,
+              ),
+            },
+      ),
+    }));
+    announce(nextLocked ? `已鎖定詞元「${ph.text}」翻譯` : `已解鎖詞元「${ph.text}」翻譯`);
+  }, [doc.paragraphs, activeParaIdx, activePhraseIdx, commitDocument, announce]);
+
+  // --- Formatting Actions (Ctrl+L/E/R, F7/F8, Ctrl+Enter) ---
+  const setParagraphAlign = useCallback(
+    (align: ParagraphAlign) => {
+      commitDocument((prev) => ({
+        ...prev,
+        paragraphs: prev.paragraphs.map((p, i) => (i === activeParaIdx ? { ...p, align } : p)),
+      }));
+      const label = align === 'left' ? '靠左對齊' : align === 'center' ? '置中對齊' : '靠右對齊';
+      announce(`第 ${activeParaIdx + 1} 段已設為${label}`);
+    },
+    [activeParaIdx, commitDocument, announce],
+  );
+
+  const adjustParagraphIndent = useCallback(
+    (field: 'firstLineIndent' | 'hangingIndent', delta: number) => {
+      commitDocument((prev) => ({
+        ...prev,
+        paragraphs: prev.paragraphs.map((p, i) => {
+          if (i !== activeParaIdx) return p;
+          const fallback =
+            field === 'firstLineIndent' ? prev.layout.defaultIndent : prev.layout.defaultHangingIndent;
+          const current = p[field] ?? fallback;
+          const nextVal = Math.max(0, Math.min(20, current + delta));
+          return { ...p, [field]: nextVal };
+        }),
+      }));
+      const name = field === 'firstLineIndent' ? '首行縮排' : '段點縮排';
+      announce(`${delta > 0 ? '增加' : '減少'}${name}`);
+    },
+    [activeParaIdx, commitDocument, announce],
+  );
+
+  const toggleParagraphPageBreak = useCallback(() => {
+    const cur = Boolean(doc.paragraphs[activeParaIdx]?.pageBreakBefore);
+    commitDocument((prev) => ({
+      ...prev,
+      paragraphs: prev.paragraphs.map((p, i) =>
+        i === activeParaIdx ? { ...p, pageBreakBefore: !cur || undefined } : p,
+      ),
+    }));
+    announce(!cur ? `已於第 ${activeParaIdx + 1} 段前插入分頁` : `已取消第 ${activeParaIdx + 1} 段前分頁`);
+  }, [doc.paragraphs, activeParaIdx, commitDocument, announce]);
+
+  // --- File Operations (.bxb save ONLY; open .bxb/.brt/.brf/.txt/.docx/.rtf) ---
+  const handleNewFile = useCallback(() => {
+    if (dirty && !window.confirm('目前文件尚未儲存，確定要開新檔案嗎？')) return;
+    const fresh = createEmptyDocument('未命名文件');
+    engineService.setDocumentCustomDict([]);
+    setDoc(fresh);
+    setUndoStack([]);
+    setRedoStack([]);
+    setDirty(false);
+    setCurrentBxbPath(null);
+    setActiveParaIdx(0);
+    setActivePhraseIdx(0);
+    announce('已建立新的點心點譯專案檔 (.bxb)');
+  }, [dirty, announce]);
+
+  const loadImportedBytes = useCallback(
+    (bytes: Uint8Array, filename: string, filePath?: string) => {
+      try {
+        const { doc: importedDoc, notice } = engineService.importFileBytes(
+          bytes,
+          filename,
+          brailleMode,
+          englishSubMode,
+        );
+        setDoc(importedDoc);
+        setUndoStack([]);
+        setRedoStack([]);
+        // Critical rule: .brt or other imported files MUST be saved as .bxb (never overwrite .brt)
+        const isBxb = filename.toLowerCase().endsWith('.bxb');
+        setCurrentBxbPath(isBxb && filePath ? filePath : null);
+        setDirty(!isBxb);
+        setActiveParaIdx(0);
+        setActivePhraseIdx(0);
+        announce(notice);
+      } catch (err) {
+        const msg = `開啟檔案失敗：${err instanceof Error ? err.message : String(err)}`;
+        window.alert(msg);
+        announce(msg);
+      }
+    },
+    [brailleMode, englishSubMode, announce],
+  );
+
+  // If Desktop app was launched by double-clicking a .bxb / .brt / .brf file, load it once ready
+  const startupFileLoadedRef = useRef(false);
+  useEffect(() => {
+    if (!desktop || !engineReady || startupFileLoadedRef.current) return;
+    startupFileLoadedRef.current = true;
+    takeDesktopStartupFile()
+      .then((file) => {
+        if (file) {
+          loadImportedBytes(file.bytes, file.name, file.path);
+        }
+      })
+      .catch(() => {
+        // ignore if no startup file
+      });
+  }, [desktop, engineReady, loadImportedBytes]);
+
+  const handleOpenFile = useCallback(async () => {
+    if (desktop) {
+      const picked = await openDesktopFileDialog();
+      if (picked) {
+        loadImportedBytes(picked.bytes, picked.name, picked.path);
+      }
+      return;
+    }
+    fileInputRef.current?.click();
+  }, [desktop, loadImportedBytes]);
+
+  const handleWebFileInput = useCallback(
+    async (e: ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      loadImportedBytes(bytes, file.name);
+    },
+    [loadImportedBytes],
+  );
+
+  const handleDropFile = useCallback(
+    async (e: DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const file = e.dataTransfer.files?.[0];
+      if (!file) return;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      loadImportedBytes(bytes, file.name);
+    },
+    [loadImportedBytes],
+  );
+
+  const handleSaveBxb = useCallback(
+    async (saveAs = false) => {
+      const bytes = encodeBxb(doc);
+      const baseTitle = (doc.metadata.title || '未命名文件').replace(/\.(bxb|brt)$/i, '');
+      const suggestedName = `${baseTitle}.bxb`;
+
+      try {
+        // Quick save directly to existing `.bxb` path on Desktop
+        if (desktop && !saveAs && currentBxbPath && currentBxbPath.toLowerCase().endsWith('.bxb')) {
+          await writeDesktopPath(currentBxbPath, bytes);
+          setDirty(false);
+          announce(`已儲存專案檔 ${suggestedName}`);
+          return;
+        }
+
+        const res = await saveBytesFile(
+          bytes,
+          suggestedName,
+          BXB_MIME_TYPE,
+          '點心點譯專案檔 (.bxb)',
+          ['bxb'],
+        );
+        if (res.saved) {
+          if (res.path && res.path.toLowerCase().endsWith('.bxb')) {
+            setCurrentBxbPath(res.path);
+          }
+          setDirty(false);
+          announce(`已儲存點心專案檔 ${suggestedName}`);
+        }
+      } catch (err) {
+        const msg = `儲存 .bxb 失敗：${err instanceof Error ? err.message : String(err)}`;
+        announce(msg);
+      }
+    },
+    [doc, desktop, currentBxbPath, announce],
+  );
+
+  const handleExportBrf = useCallback(async () => {
+    const bytes = exportBrf(doc, { uppercase: true, lineEnding: '\r\n', useFormFeed: true });
+    const baseTitle = (doc.metadata.title || '未命名文件').replace(/\.[^.]+$/, '');
+    const res = await saveBytesFile(
+      bytes,
+      `${baseTitle}.brf`,
+      'text/plain;charset=ascii',
+      '點字壓印檔 (.brf)',
+      ['brf'],
+    );
+    if (res.saved) announce(`已匯出點字壓印檔 ${baseTitle}.brf`);
+  }, [doc, announce]);
+
+  const handleExportUnicodeBrailleTxt = useCallback(async () => {
+    const bytes = exportUnicodeBrailleText(doc, true);
+    const baseTitle = (doc.metadata.title || '未命名文件').replace(/\.[^.]+$/, '');
+    const res = await saveBytesFile(
+      bytes,
+      `${baseTitle}-點字.txt`,
+      'text/plain;charset=utf-8',
+      'Unicode 點字文字檔 (.txt)',
+      ['txt'],
+    );
+    if (res.saved) announce(`已匯出 Unicode 點字檔 ${baseTitle}-點字.txt`);
+  }, [doc, announce]);
+
+  const handleExportPlainTxt = useCallback(async () => {
+    const bytes = exportPlainText(doc);
+    const baseTitle = (doc.metadata.title || '未命名文件').replace(/\.[^.]+$/, '');
+    const res = await saveBytesFile(
+      bytes,
+      `${baseTitle}.txt`,
+      'text/plain;charset=utf-8',
+      '純文字檔 (.txt)',
+      ['txt'],
+    );
+    if (res.saved) announce(`已匯出純文字檔 ${baseTitle}.txt`);
+  }, [doc, announce]);
+
+  // --- Find / Replace / Go To ---
+  const handleFindNext = useCallback(
+    (query: string, target: 'text' | 'braille') => {
+      if (!query) return;
+      setFindQuery(query);
+      const el = target === 'text' ? textAreaRef.current : brailleAreaRef.current;
+      const content = target === 'text' ? printText : brailleDisplayText;
+      if (!el) return;
+
+      const startFrom = (el.selectionEnd ?? 0);
+      let pos = content.indexOf(query, startFrom);
+      if (pos === -1) pos = content.indexOf(query, 0);
+      if (pos === -1) {
+        announce(`找不到「${query}」`);
+        return;
+      }
+      setActivePane(target);
+      el.focus();
+      el.setSelectionRange(pos, pos + query.length);
+      updateCursorState(target, content, pos);
+      announce(`已找到「${query}」`);
+    },
+    [printText, brailleDisplayText, updateCursorState, announce],
+  );
+
+  const handleReplaceOne = useCallback(
+    (query: string, replacement: string, target: 'text' | 'braille') => {
+      if (!query) return;
+      setFindQuery(query);
+      setReplaceText(replacement);
+      const content = target === 'text' ? printText : brailleDisplayText;
+      const el = target === 'text' ? textAreaRef.current : brailleAreaRef.current;
+      const pos = content.indexOf(query, el?.selectionStart ?? 0);
+      if (pos === -1) {
+        announce(`找不到「${query}」`);
+        return;
+      }
+      const next = content.slice(0, pos) + replacement + content.slice(pos + query.length);
+      if (target === 'text') handlePrintTextChange(next);
+      else handleBrailleTextChange(next);
+      announce(`已將「${query}」取代為「${replacement}」`);
+    },
+    [printText, brailleDisplayText, handlePrintTextChange, handleBrailleTextChange, announce],
+  );
+
+  const handleReplaceAll = useCallback(
+    (query: string, replacement: string, target: 'text' | 'braille') => {
+      if (!query) return;
+      setFindQuery(query);
+      setReplaceText(replacement);
+      const content = target === 'text' ? printText : brailleDisplayText;
+      const count = content.split(query).length - 1;
+      if (count === 0) {
+        announce(`找不到「${query}」`);
+        return;
+      }
+      const next = content.split(query).join(replacement);
+      if (target === 'text') handlePrintTextChange(next);
+      else handleBrailleTextChange(next);
+      announce(`已全部取代 ${count} 處「${query}」`);
+    },
+    [printText, brailleDisplayText, handlePrintTextChange, handleBrailleTextChange, announce],
+  );
+
+  const handleGoTo = useCallback(
+    (page: number, line: number, col: number) => {
+      const targetPage = formatted.pages[Math.max(0, Math.min(page - 1, formatted.pages.length - 1))];
+      if (!targetPage) return;
+      const targetLine = targetPage.lines[Math.max(0, Math.min(line - 1, targetPage.lines.length - 1))];
+      const paraIdx =
+        targetLine && targetLine.paragraphIndex >= 0
+          ? targetLine.paragraphIndex
+          : targetPage.lines.find((l) => l.paragraphIndex >= 0)?.paragraphIndex ?? 0;
+
+      const el = activePane === 'text' ? textAreaRef.current : brailleAreaRef.current;
+      const content = activePane === 'text' ? printText : brailleDisplayText;
+      const lines = content.split('\n');
+      let offset = 0;
+      for (let i = 0; i < Math.min(paraIdx, lines.length); i++) {
+        offset += lines[i]!.length + 1;
+      }
+      const targetCol = Math.min(Math.max(0, col - 1), lines[paraIdx]?.length ?? 0);
+      const caret = offset + targetCol;
+
+      setActiveParaIdx(paraIdx);
+      el?.focus();
+      el?.setSelectionRange(caret, caret);
+      announce(`已移至第 ${targetPage.pageNumber} 頁，第 ${line} 行，第 ${col} 欄`);
+    },
+    [formatted.pages, activePane, printText, brailleDisplayText, announce],
+  );
+
+  // --- Mode switching helper ---
+  const switchBrailleMode = useCallback(
+    (nextMode: BrailleMode) => {
+      setBrailleMode(nextMode);
+      if (nextMode !== 'C') {
+        setEnglishSubMode(nextMode);
+      }
+      announce(`已切換至${BRAILLE_MODES[nextMode].labelZh}`);
+    },
+    [announce],
+  );
+
+  const toggleFocusPane = useCallback(() => {
+    const next: ActivePane = activePane === 'text' ? 'braille' : 'text';
+    setActivePane(next);
+    const el = next === 'text' ? textAreaRef.current : brailleAreaRef.current;
+    el?.focus();
+    announce(next === 'braille' ? '已切換至點字編輯區' : '已切換至文字編輯區');
+  }, [activePane, announce]);
+
+  // --- Global BRITE-compatible Keyboard Shortcut Layer ---
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (activeDialog !== null) return;
+
+      const primary = mac ? e.metaKey : e.ctrlKey;
+      const keyLower = e.key.toLowerCase();
+
+      // F1: Help & shortcuts
+      if (e.key === 'F1') {
+        e.preventDefault();
+        setActiveDialog('help');
+        return;
+      }
+
+      // F6 or Ctrl+Tab: Switch Braille <-> Text editing pane
+      if (e.key === 'F6' || (e.ctrlKey && e.key === 'Tab')) {
+        e.preventDefault();
+        toggleFocusPane();
+        return;
+      }
+
+      // F11 / Shift+F11 / Ctrl+F11 / F12
+      if (e.key === 'F11') {
+        e.preventDefault();
+        if (primary) {
+          setActiveDialog('customDict');
+        } else if (e.shiftKey) {
+          setActiveDialog('manual');
+        } else {
+          handleAutoRetranslate();
+        }
+        return;
+      }
+      if (e.key === 'F12' && !primary && !e.altKey) {
+        e.preventDefault();
+        handleToggleLockPhrase();
+        return;
+      }
+
+      // F3 (Find next) / F4 (Replace all)
+      if (e.key === 'F3') {
+        e.preventDefault();
+        if (findQuery) handleFindNext(findQuery, activePane);
+        else setActiveDialog('find');
+        return;
+      }
+      if (e.key === 'F4' && !e.altKey) {
+        e.preventDefault();
+        if (findQuery) handleReplaceAll(findQuery, replaceText, activePane);
+        else setActiveDialog('replace');
+        return;
+      }
+
+      // F7/Shift+F7 (hanging indent) & F8/Shift+F8 (first-line indent)
+      if (e.key === 'F7') {
+        e.preventDefault();
+        adjustParagraphIndent('hangingIndent', e.shiftKey ? -2 : 2);
+        return;
+      }
+      if (e.key === 'F8') {
+        e.preventDefault();
+        adjustParagraphIndent('firstLineIndent', e.shiftKey ? -2 : 2);
+        return;
+      }
+
+      // Screen Reader status announcements (Alt+Shift+P/B/W/R)
+      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        if (keyLower === 'p') {
+          e.preventDefault();
+          announce(`第 ${currentParaLoc.page} 頁，共 ${totalPages} 頁`);
+          return;
+        }
+        if (keyLower === 'b') {
+          e.preventDefault();
+          announce(
+            `${BRAILLE_MODES[brailleMode].labelZh}，英文附屬模式：${BRAILLE_MODES[englishSubMode].labelZh}，Perkins 六鍵輸入${perkinsEnabled ? '已開啟' : '已關閉'}`,
+          );
+          return;
+        }
+        if (keyLower === 'w') {
+          e.preventDefault();
+          announce(
+            `目前位於${activePane === 'braille' ? '點字編輯區' : '文字編輯區'}，檔案：${doc.metadata.title}${dirty ? '（未儲存）' : '（已儲存）'}`,
+          );
+          return;
+        }
+        if (keyLower === 'r') {
+          e.preventDefault();
+          announce(`第 ${activeParaIdx + 1} 段，第 ${currentParaLoc.line} 行，第 ${activeColOffset + 1} 格`);
+          return;
+        }
+      }
+
+      // UEB / Comp8 mode shortcuts: Windows = Ctrl+Alt+1/2/3, macOS safe = Cmd+Shift+1/2/3 (avoids VoiceOver Ctrl+Opt!)
+      if ((!mac && e.ctrlKey && e.altKey) || (mac && e.metaKey && e.shiftKey)) {
+        if (e.code === 'Digit1') {
+          e.preventDefault();
+          switchBrailleMode('ueb-g1');
+          return;
+        }
+        if (e.code === 'Digit2') {
+          e.preventDefault();
+          switchBrailleMode('ueb-g2');
+          return;
+        }
+        if (e.code === 'Digit3') {
+          e.preventDefault();
+          switchBrailleMode('comp8');
+          return;
+        }
+      }
+
+      // Alt+0/1/2/3/4/6 mode shortcuts
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.code === 'Digit0') {
+          e.preventDefault();
+          setFullWidthToHalfWidth((v) => {
+            const next = !v;
+            announce(next ? '已切換為半形英數點字模式' : '已切換為保留全形英數模式');
+            return next;
+          });
+          return;
+        }
+        if (e.code === 'Digit1') {
+          e.preventDefault();
+          switchBrailleMode('us-g1');
+          return;
+        }
+        if (e.code === 'Digit2') {
+          e.preventDefault();
+          switchBrailleMode('us-g2');
+          return;
+        }
+        if (e.code === 'Digit3') {
+          e.preventDefault();
+          switchBrailleMode('comp6');
+          return;
+        }
+        if (e.code === 'Digit4') {
+          e.preventDefault();
+          switchBrailleMode('C');
+          return;
+        }
+        if (e.code === 'Digit6') {
+          e.preventDefault();
+          setPerkinsEnabled((v) => {
+            const next = !v;
+            announce(next ? '已開啟 Perkins 六鍵並擊輸入（F D S J K L）' : '已關閉 Perkins 六鍵並擊輸入');
+            return next;
+          });
+          return;
+        }
+      }
+
+      // Primary (Ctrl on Win / Cmd on Mac) shortcuts
+      if (primary && !e.altKey) {
+        if (keyLower === 'n') {
+          e.preventDefault();
+          handleNewFile();
+        } else if (keyLower === 'o') {
+          e.preventDefault();
+          void handleOpenFile();
+        } else if (keyLower === 's') {
+          e.preventDefault();
+          void handleSaveBxb(e.shiftKey);
+        } else if (keyLower === 'p') {
+          e.preventDefault();
+          setActiveDialog('print');
+        } else if (keyLower === 'f') {
+          e.preventDefault();
+          setActiveDialog('find');
+        } else if (keyLower === 'h') {
+          e.preventDefault();
+          setActiveDialog('replace');
+        } else if (keyLower === 'g') {
+          e.preventDefault();
+          setActiveDialog('goto');
+        } else if (keyLower === 'l') {
+          e.preventDefault();
+          setParagraphAlign('left');
+        } else if (keyLower === 'e') {
+          e.preventDefault();
+          setParagraphAlign('center');
+        } else if (keyLower === 'r') {
+          e.preventDefault();
+          setParagraphAlign('right');
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          toggleParagraphPageBreak();
+        } else if (keyLower === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          handleUndo();
+        } else if (keyLower === 'y' || (keyLower === 'z' && e.shiftKey)) {
+          e.preventDefault();
+          handleRedo();
+        } else if (e.key === '[') {
+          e.preventDefault();
+          const el = activePane === 'text' ? textAreaRef.current : brailleAreaRef.current;
+          if (el) {
+            setSelectionMark(el.selectionStart ?? 0);
+            announce(`已標記手動選取起點於第 ${(el.selectionStart ?? 0) + 1} 位`);
+          }
+        } else if (e.key === ']') {
+          e.preventDefault();
+          const el = activePane === 'text' ? textAreaRef.current : brailleAreaRef.current;
+          if (el && selectionMark !== null) {
+            const end = el.selectionStart ?? 0;
+            const from = Math.min(selectionMark, end);
+            const to = Math.max(selectionMark, end);
+            el.setSelectionRange(from, to);
+            announce(`已落實手動選取，共 ${to - from} 個字元`);
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeDialog,
+    mac,
+    toggleFocusPane,
+    handleAutoRetranslate,
+    handleToggleLockPhrase,
+    findQuery,
+    replaceText,
+    activePane,
+    handleFindNext,
+    handleReplaceAll,
+    adjustParagraphIndent,
+    currentParaLoc,
+    totalPages,
+    brailleMode,
+    englishSubMode,
+    perkinsEnabled,
+    doc.metadata.title,
+    dirty,
+    activeParaIdx,
+    activeColOffset,
+    switchBrailleMode,
+    handleNewFile,
+    handleOpenFile,
+    handleSaveBxb,
+    setParagraphAlign,
+    toggleParagraphPageBreak,
+    handleUndo,
+    handleRedo,
+    selectionMark,
+    announce,
+  ]);
+
+  // --- Menu Bar Definition (BRITE-compatible structure) ---
+  const menuGroups: MenuGroup[] = useMemo(
+    () => [
+      {
+        id: 'file',
+        label: '檔案(F)',
+        items: [
+          { id: 'new', label: '開新專案檔 (.bxb)', shortcut: `${modLabel}+N`, onSelect: handleNewFile },
+          {
+            id: 'open',
+            label: '開啟舊檔 (.bxb / .brt / .brf / .docx / .rtf / .txt)…',
+            shortcut: `${modLabel}+O`,
+            onSelect: () => void handleOpenFile(),
+          },
+          { id: 'sep1', label: '', separator: true },
+          {
+            id: 'save',
+            label: '儲存專案檔 (.bxb)',
+            shortcut: `${modLabel}+S`,
+            onSelect: () => void handleSaveBxb(false),
+          },
+          {
+            id: 'saveas',
+            label: '另存新專案檔 (.bxb)…',
+            shortcut: `${modLabel}+Shift+S`,
+            onSelect: () => void handleSaveBxb(true),
+          },
+          { id: 'sep2', label: '', separator: true },
+          { id: 'exp-brf', label: '匯出點字機壓印檔 (.brf)…', onSelect: () => void handleExportBrf() },
+          {
+            id: 'exp-ubrl',
+            label: '匯出 Unicode 點字文字檔 (.txt)…',
+            onSelect: () => void handleExportUnicodeBrailleTxt(),
+          },
+          { id: 'exp-txt', label: '匯出一般純文字檔 (.txt)…', onSelect: () => void handleExportPlainTxt() },
+          { id: 'sep3', label: '', separator: true },
+          {
+            id: 'print',
+            label: desktop ? '列印預覽 / 點字打印機 RAW 直印…' : '列印預覽 / 匯出 .brf…',
+            shortcut: `${modLabel}+P`,
+            onSelect: () => setActiveDialog('print'),
+          },
+        ],
+      },
+      {
+        id: 'edit',
+        label: '編輯(E)',
+        items: [
+          { id: 'undo', label: '復原', shortcut: `${modLabel}+Z`, disabled: undoStack.length === 0, onSelect: handleUndo },
+          { id: 'redo', label: '重做', shortcut: `${modLabel}+Y`, disabled: redoStack.length === 0, onSelect: handleRedo },
+          { id: 'sep1', label: '', separator: true },
+          { id: 'find', label: '尋找…', shortcut: `${modLabel}+F`, onSelect: () => setActiveDialog('find') },
+          { id: 'replace', label: '取代…', shortcut: `${modLabel}+H`, onSelect: () => setActiveDialog('replace') },
+          { id: 'goto', label: '跳至頁／行／欄…', shortcut: `${modLabel}+G`, onSelect: () => setActiveDialog('goto') },
+          { id: 'sep2', label: '', separator: true },
+          { id: 'switch-pane', label: '切換點字 / 文字編輯區', shortcut: 'F6', onSelect: toggleFocusPane },
+        ],
+      },
+      {
+        id: 'translate',
+        label: '翻譯(T)',
+        items: [
+          { id: 'auto', label: '自動重新翻譯（保留已鎖定）', shortcut: 'F11', onSelect: handleAutoRetranslate },
+          {
+            id: 'manual',
+            label: '手動翻譯 / 多音同音候選…',
+            shortcut: 'Shift+F11',
+            onSelect: () => setActiveDialog('manual'),
+          },
+          {
+            id: 'lock',
+            label: '鎖定 / 解鎖目前詞元翻譯',
+            shortcut: 'F12',
+            onSelect: handleToggleLockPhrase,
+          },
+          {
+            id: 'cdict',
+            label: '管理自訂詞庫…',
+            shortcut: `${modLabel}+F11`,
+            onSelect: () => setActiveDialog('customDict'),
+          },
+          { id: 'sep1', label: '', separator: true },
+          {
+            id: 'm-c',
+            label: BRAILLE_MODES.C.labelZh,
+            shortcut: `${altLabel}+4`,
+            checked: brailleMode === 'C',
+            onSelect: () => switchBrailleMode('C'),
+          },
+          {
+            id: 'm-us1',
+            label: BRAILLE_MODES['us-g1'].labelZh,
+            shortcut: `${altLabel}+1`,
+            checked: brailleMode === 'us-g1',
+            onSelect: () => switchBrailleMode('us-g1'),
+          },
+          {
+            id: 'm-us2',
+            label: BRAILLE_MODES['us-g2'].labelZh,
+            shortcut: `${altLabel}+2`,
+            checked: brailleMode === 'us-g2',
+            onSelect: () => switchBrailleMode('us-g2'),
+          },
+          {
+            id: 'm-ueb1',
+            label: BRAILLE_MODES['ueb-g1'].labelZh,
+            shortcut: mac ? 'Cmd+Shift+1' : 'Ctrl+Alt+1',
+            checked: brailleMode === 'ueb-g1',
+            onSelect: () => switchBrailleMode('ueb-g1'),
+          },
+          {
+            id: 'm-ueb2',
+            label: BRAILLE_MODES['ueb-g2'].labelZh,
+            shortcut: mac ? 'Cmd+Shift+2' : 'Ctrl+Alt+2',
+            checked: brailleMode === 'ueb-g2',
+            onSelect: () => switchBrailleMode('ueb-g2'),
+          },
+          {
+            id: 'm-c6',
+            label: BRAILLE_MODES.comp6.labelZh,
+            shortcut: `${altLabel}+3`,
+            checked: brailleMode === 'comp6',
+            onSelect: () => switchBrailleMode('comp6'),
+          },
+          {
+            id: 'm-c8',
+            label: BRAILLE_MODES.comp8.labelZh,
+            shortcut: mac ? 'Cmd+Shift+3' : 'Ctrl+Alt+3',
+            checked: brailleMode === 'comp8',
+            onSelect: () => switchBrailleMode('comp8'),
+          },
+          { id: 'sep2', label: '', separator: true },
+          {
+            id: 'perkins',
+            label: 'Perkins 六鍵並擊輸入模式 (F D S J K L)',
+            shortcut: `${altLabel}+6`,
+            checked: perkinsEnabled,
+            onSelect: () => {
+              setPerkinsEnabled((v) => {
+                const next = !v;
+                announce(next ? '已開啟 Perkins 六鍵並擊輸入' : '已關閉 Perkins 六鍵並擊輸入');
+                return next;
+              });
+            },
+          },
+          {
+            id: 'halfwidth',
+            label: '全形英數自動轉半形',
+            shortcut: `${altLabel}+0`,
+            checked: fullWidthToHalfWidth,
+            onSelect: () => setFullWidthToHalfWidth((v) => !v),
+          },
+        ],
+      },
+      {
+        id: 'format',
+        label: '格式(O)',
+        items: [
+          { id: 'al-l', label: '段落靠左對齊', shortcut: `${modLabel}+L`, onSelect: () => setParagraphAlign('left') },
+          { id: 'al-c', label: '段落置中對齊', shortcut: `${modLabel}+E`, onSelect: () => setParagraphAlign('center') },
+          { id: 'al-r', label: '段落靠右對齊', shortcut: `${modLabel}+R`, onSelect: () => setParagraphAlign('right') },
+          { id: 'sep1', label: '', separator: true },
+          { id: 'ind-inc', label: '增加首行縮排', shortcut: 'F8', onSelect: () => adjustParagraphIndent('firstLineIndent', 2) },
+          { id: 'ind-dec', label: '減少首行縮排', shortcut: 'Shift+F8', onSelect: () => adjustParagraphIndent('firstLineIndent', -2) },
+          { id: 'hang-inc', label: '增加段點縮排', shortcut: 'F7', onSelect: () => adjustParagraphIndent('hangingIndent', 2) },
+          { id: 'hang-dec', label: '減少段點縮排', shortcut: 'Shift+F7', onSelect: () => adjustParagraphIndent('hangingIndent', -2) },
+          { id: 'pbreak', label: '於本段前插入／取消分頁', shortcut: `${modLabel}+Enter`, onSelect: toggleParagraphPageBreak },
+          { id: 'sep2', label: '', separator: true },
+          { id: 'layout', label: '頁面版面與頁碼設定 (40×26)…', onSelect: () => setActiveDialog('layout') },
+        ],
+      },
+      {
+        id: 'tools',
+        label: '工具與檢視(V)',
+        items: [
+          {
+            id: 'brl-view',
+            label: '點字區以 ASCII 機械碼檢視（視全校對用）',
+            checked: brailleAsciiView,
+            onSelect: () => {
+              setBrailleAsciiView((v) => {
+                const next = !v;
+                announce(next ? '點字編輯區切換為 ASCII 機械碼檢視' : '點字編輯區切換為 Unicode 點字檢視');
+                return next;
+              });
+            },
+          },
+          {
+            id: 'layout-side',
+            label: '左右並排顯示點字與文字區',
+            checked: splitLayout === 'side',
+            onSelect: () => setSplitLayout((s) => (s === 'side' ? 'stack' : 'side')),
+          },
+          { id: 'sep1', label: '', separator: true },
+          { id: 'th-light', label: '淺色紙感主題（高對比）', checked: theme === 'light', onSelect: () => setTheme('light') },
+          { id: 'th-dark', label: '深色護眼主題', checked: theme === 'dark', onSelect: () => setTheme('dark') },
+          { id: 'th-hc', label: '黃黑超高對比主題（低視力）', checked: theme === 'high-contrast', onSelect: () => setTheme('high-contrast') },
+          { id: 'sep2', label: '', separator: true },
+          { id: 'font-up', label: '放大字體 (+15%)', onSelect: () => setFontScale((s) => Math.min(200, s + 15)) },
+          { id: 'font-down', label: '縮小字體 (-15%)', onSelect: () => setFontScale((s) => Math.max(70, s - 15)) },
+          { id: 'sep3', label: '', separator: true },
+          { id: 'updates', label: '字表與程式更新中心…', onSelect: () => setActiveDialog('updates') },
+        ],
+      },
+      {
+        id: 'help',
+        label: '說明(H)',
+        items: [
+          { id: 'guide', label: '操作簡介與快捷鍵總表', shortcut: 'F1', onSelect: () => setActiveDialog('help') },
+          { id: 'sep1', label: '', separator: true },
+          {
+            id: 'sp-page',
+            label: '語音報讀目前頁碼',
+            shortcut: `${altLabel}+Shift+P`,
+            onSelect: () => announce(`第 ${currentParaLoc.page} 頁，共 ${totalPages} 頁`),
+          },
+          {
+            id: 'sp-mode',
+            label: '語音報讀點字模式',
+            shortcut: `${altLabel}+Shift+B`,
+            onSelect: () => announce(`${BRAILLE_MODES[brailleMode].labelZh}`),
+          },
+          {
+            id: 'sp-win',
+            label: '語音報讀視窗狀態',
+            shortcut: `${altLabel}+Shift+W`,
+            onSelect: () => announce(`目前位於${activePane === 'braille' ? '點字編輯區' : '文字編輯區'}`),
+          },
+          { id: 'sep-dimsum', label: '', separator: true },
+          {
+            id: 'dimsum-ime-home',
+            label: '點心粵語點字輸入法官網（Dimsum Group）',
+            onSelect: () => window.open('https://www.dimsumbrl.work/', '_blank', 'noopener,noreferrer'),
+          },
+        ],
+      },
+    ],
+    [
+      modLabel,
+      altLabel,
+      mac,
+      desktop,
+      undoStack.length,
+      redoStack.length,
+      brailleMode,
+      perkinsEnabled,
+      fullWidthToHalfWidth,
+      brailleAsciiView,
+      splitLayout,
+      theme,
+      currentParaLoc.page,
+      totalPages,
+      activePane,
+      handleNewFile,
+      handleOpenFile,
+      handleSaveBxb,
+      handleExportBrf,
+      handleExportUnicodeBrailleTxt,
+      handleExportPlainTxt,
+      handleUndo,
+      handleRedo,
+      toggleFocusPane,
+      handleAutoRetranslate,
+      handleToggleLockPhrase,
+      switchBrailleMode,
+      setParagraphAlign,
+      adjustParagraphIndent,
+      toggleParagraphPageBreak,
+      announce,
+    ],
+  );
+
+  const activeParagraph = doc.paragraphs[activeParaIdx];
+  const activePhrase = activeParagraph?.phrases[activePhraseIdx] ?? activeParagraph?.phrases[0];
+
+  return (
+    <div
+      className="app-shell"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => void handleDropFile(e)}
+    >
+      <a className="skip-link" href="#text-editor">
+        直接跳至文字編輯區
+      </a>
+      <a className="skip-link" href="#braille-editor">
+        直接跳至點字編輯區
+      </a>
+
+      {/* Hidden file picker for Web */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".bxb,.brt,.brf,.brl,.txt,.docx,.rtf"
+        className="sr-only"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => void handleWebFileInput(e)}
+      />
+
+      {/* ARIA Live Region for NVDA / JAWS / VoiceOver announcements */}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveMessage}
+      </div>
+
+      <header className="app-header">
+        <div className="menubar-row">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className="brand-title">
+              <img src="./icon.svg" alt="" aria-hidden="true" />
+              點心點譯工具
+            </span>
+            <MenuBar groups={menuGroups} />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="doc-title-badge" aria-label="目前文件名稱">
+              {doc.metadata.title}.bxb{dirty ? ' *' : ''}
+            </span>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setActiveDialog('updates')}
+              title="檢視字庫與官方 liblouis 點字表版本與更新"
+            >
+              字表 v{versions?.cantoneseVersion ?? '…'} / EN v{versions?.englishVersion ?? '…'}
+            </button>
+          </div>
+        </div>
+
+        {/* Quick Toolbar */}
+        <div className="toolbar" role="toolbar" aria-label="常用工具列">
+          <div className="tool-group">
+            <button type="button" className="btn" onClick={handleNewFile}>
+              開新檔
+            </button>
+            <button type="button" className="btn" onClick={() => void handleOpenFile()}>
+              開啟檔案
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => void handleSaveBxb(false)}>
+              儲存 .bxb
+            </button>
+            <button type="button" className="btn" onClick={() => setActiveDialog('print')}>
+              列印 / .brf
+            </button>
+          </div>
+
+          <div className="tool-group">
+            <label htmlFor="mode-select" className="sr-only">
+              主要點字模式
+            </label>
+            <select
+              id="mode-select"
+              className="select-control"
+              value={brailleMode}
+              onChange={(e) => switchBrailleMode(e.target.value as BrailleMode)}
+              aria-label="主要點字模式"
+            >
+              {Object.values(BRAILLE_MODES).map((m) => (
+                <option key={m.mode} value={m.mode}>
+                  {m.labelZh}
+                </option>
+              ))}
+            </select>
+
+            {brailleMode === 'C' && (
+              <>
+                <label htmlFor="en-submode-select" className="sr-only">
+                  中英混排時的英文點字模式
+                </label>
+                <select
+                  id="en-submode-select"
+                  className="select-control"
+                  value={englishSubMode}
+                  onChange={(e) => {
+                    const v = e.target.value as EnglishBrailleMode;
+                    setEnglishSubMode(v);
+                    announce(`中英混排英文模式改為${BRAILLE_MODES[v].labelZh}`);
+                  }}
+                  aria-label="中英混排英文點字表"
+                  title="廣東話模式遇見英文字詞及數字時所採用的官方 liblouis 點字表"
+                >
+                  <option value="ueb-g2">混排英文：UEB 二級</option>
+                  <option value="ueb-g1">混排英文：UEB 一級</option>
+                  <option value="us-g2">混排英文：美式二級</option>
+                  <option value="us-g1">混排英文：美式一級</option>
+                  <option value="comp6">混排英文：電腦 6 點</option>
+                  <option value="comp8">混排英文：電腦 8 點</option>
+                </select>
+              </>
+            )}
+          </div>
+
+          <div className="tool-group">
+            <button
+              type="button"
+              className="btn"
+              aria-pressed={perkinsEnabled}
+              onClick={() => {
+                setPerkinsEnabled((v) => {
+                  const next = !v;
+                  announce(next ? '已開啟 Perkins 六鍵並擊輸入' : '已關閉 Perkins 六鍵並擊輸入');
+                  return next;
+                });
+              }}
+              title="開關 Perkins 六鍵並擊輸入 (Alt+6)：F D S J K L + Space"
+            >
+              Perkins 六鍵：{perkinsEnabled ? '開' : '關'}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              aria-pressed={brailleAsciiView}
+              onClick={() => setBrailleAsciiView((v) => !v)}
+              title="在 Unicode 點字與 ASCII 機械碼之間切換檢視"
+            >
+              點字顯示：{brailleAsciiView ? 'ASCII 碼' : 'Unicode 點字'}
+            </button>
+          </div>
+
+          <div className="tool-group">
+            <button type="button" className="btn" onClick={() => setActiveDialog('manual')} title="Shift+F11">
+              手動翻譯 / 候選
+            </button>
+            <button type="button" className="btn" onClick={handleToggleLockPhrase} title="F12">
+              鎖定詞元
+            </button>
+            <button type="button" className="btn" onClick={() => setActiveDialog('customDict')} title="Ctrl+F11">
+              自訂詞庫 ({userCustomDict.length + doc.customDict.length})
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Update Notification Banner */}
+      {updateBanner && (
+        <div className={`update-banner ${updateBanner.warn ? 'warn' : ''}`} role="status">
+          <span>{updateBanner.text}</span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {updateBanner.warn && (
+              <button type="button" className="btn" onClick={() => setActiveDialog('updates')}>
+                開啟更新中心
+              </button>
+            )}
+            <button type="button" className="btn" onClick={() => setUpdateBanner(null)}>
+              知道了
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Boot status or error */}
+      {bootError && (
+        <div className="update-banner warn" role="alert">
+          引擎載入錯誤：{bootError}
+        </div>
+      )}
+
+      {/* Main Dual-View Editor Workspace */}
+      <main className={`workspace ${splitLayout === 'side' ? 'layout-side' : ''}`}>
+        {/* 1. Braille Editor Pane (Top/Left — mirrors BRITE layout) */}
+        <section
+          className={`editor-pane ${activePane === 'braille' ? 'active-pane' : ''}`}
+          aria-labelledby="braille-pane-label"
+        >
+          <div className="pane-header">
+            <label id="braille-pane-label" htmlFor="braille-editor">
+              點字編輯區（F6 切換・支援點字顯示器直接摸讀）
+            </label>
+            <div className="pane-badges">
+              <span className="badge">{BRAILLE_MODES[brailleMode].shortLabel}</span>
+              {perkinsEnabled && (
+                <span className="badge perkins-on">六鍵輸入中 (F D S J K L + Space)</span>
+              )}
+              <span className="badge">{brailleAsciiView ? 'ASCII' : 'Unicode 6點'}</span>
+            </div>
+          </div>
+          <textarea
+            ref={brailleAreaRef}
+            id="braille-editor"
+            className="editor-textarea braille-textarea"
+            value={brailleDisplayText}
+            disabled={!engineReady}
+            spellCheck={false}
+            placeholder={
+              engineReady
+                ? perkinsEnabled
+                  ? 'Perkins 六鍵模式已開啟：並擊 F D S J K L（1–6點）及空白鍵直接輸入點字，右側文字將同步反譯…'
+                  : '可直接於此輸入、貼上或以點字顯示器編輯點字，系統將即時反譯成繁體中文或英文…'
+                : '正在載入點心粵語字庫與官方 liblouis 英文點字引擎…'
+            }
+            onFocus={() => setActivePane('braille')}
+            onBlur={() => perkins.resetChord()}
+            onKeyDown={perkins.handleKeyDown}
+            onKeyUp={(e) => {
+              perkins.handleKeyUp(e);
+              updateCursorState('braille', e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
+            }}
+            onClick={(e) =>
+              updateCursorState('braille', e.currentTarget.value, e.currentTarget.selectionStart ?? 0)
+            }
+            onChange={(e) => {
+              handleBrailleTextChange(e.target.value);
+              updateCursorState('braille', e.target.value, e.target.selectionStart ?? 0);
+            }}
+          />
+        </section>
+
+        {/* 2. Print Text Editor Pane (Bottom/Right — mirrors BRITE layout) */}
+        <section
+          className={`editor-pane ${activePane === 'text' ? 'active-pane' : ''}`}
+          aria-labelledby="text-pane-label"
+        >
+          <div className="pane-header">
+            <label id="text-pane-label" htmlFor="text-editor">
+              文字編輯區（繁體中文、廣東話口語、英文即時轉譯）
+            </label>
+            <div className="pane-badges">
+              <span className="badge">
+                對齊：{activeParagraph?.align === 'center' ? '置中' : activeParagraph?.align === 'right' ? '靠右' : '靠左'}
+              </span>
+              {activeParagraph?.pageBreakBefore && <span className="badge">段前分頁</span>}
+            </div>
+          </div>
+          <textarea
+            ref={textAreaRef}
+            id="text-editor"
+            className="editor-textarea"
+            value={printText}
+            disabled={!engineReady}
+            placeholder={
+              engineReady
+                ? '在此輸入或貼上中文、廣東話及英文內容，點字區將即時同步翻譯（或直接拖放 .bxb / .brt / .brf / .docx / .rtf / .txt 檔案至此）…'
+                : '正在載入字庫…'
+            }
+            onFocus={() => setActivePane('text')}
+            onKeyUp={(e) =>
+              updateCursorState('text', e.currentTarget.value, e.currentTarget.selectionStart ?? 0)
+            }
+            onClick={(e) =>
+              updateCursorState('text', e.currentTarget.value, e.currentTarget.selectionStart ?? 0)
+            }
+            onChange={(e) => {
+              handlePrintTextChange(e.target.value);
+              updateCursorState('text', e.target.value, e.target.selectionStart ?? 0);
+            }}
+          />
+        </section>
+
+        {/* 3. Synchronized Phrase Inspector Strip (for rapid proofing, multi-pronunciation & lock toggle) */}
+        <section className="phrase-inspector" aria-label="目前段落逐詞對照校對列">
+          <div className="phrase-inspector-header">
+            <span>
+              第 {activeParaIdx + 1} 段逐詞對照（點擊詞元可按 Shift+F11 手動修改／切換多音讀音，或按 F12 鎖定）
+            </span>
+            {activePhrase && (
+              <span>
+                已選：「{activePhrase.text || '（空方）'}」→{' '}
+                <code style={{ fontFamily: 'var(--font-mono)' }}>
+                  {unicodeBrailleToAscii(activePhrase.braille, false)}
+                </code>
+                {activePhrase.locked ? ' [已鎖定]' : ''}
+              </span>
+            )}
+          </div>
+          <div className="phrase-strip" role="list">
+            {activeParagraph && activeParagraph.phrases.length > 0 ? (
+              activeParagraph.phrases.map((ph, idx) => (
+                <button
+                  key={ph.id}
+                  type="button"
+                  role="listitem"
+                  className={`phrase-chip ${idx === activePhraseIdx ? 'selected' : ''} ${
+                    ph.locked ? 'locked' : ph.manual ? 'manual' : ''
+                  }`}
+                  onClick={() => {
+                    setActivePhraseIdx(idx);
+                    announce(
+                      `詞元「${ph.text}」，點字碼 ${unicodeBrailleToAscii(ph.braille, false)}${
+                        ph.locked ? '，已鎖定' : ''
+                      }`,
+                    );
+                  }}
+                  onDoubleClick={() => {
+                    setActivePhraseIdx(idx);
+                    setActiveDialog('manual');
+                  }}
+                  title={`ASCII: ${unicodeBrailleToAscii(ph.braille, false)}（雙擊或按 Shift+F11 編輯）`}
+                >
+                  <span>
+                    {ph.text || '␣'}
+                    {ph.locked ? ' 🔒' : ''}
+                    {ph.alternatives && ph.alternatives.length > 1 ? ' ▾' : ''}
+                  </span>
+                  <span className="phrase-chip-brl">{ph.braille}</span>
+                </button>
+              ))
+            ) : (
+              <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                （本段尚無內容，輸入文字或點字後即會顯示逐詞對照）
+              </span>
+            )}
+          </div>
+        </section>
+      </main>
+
+      {/* 4. Status Bar (BRITE-compatible status metrics) */}
+      <footer className="status-bar" role="contentinfo" aria-label="狀態列">
+        <div className="status-group">
+          <span>{engineReady ? '● 就緒' : '◌ 載入中…'}</span>
+          <span>焦點：{activePane === 'braille' ? '點字編輯區' : '文字編輯區'}</span>
+          <span>模式：{BRAILLE_MODES[brailleMode].labelZh}</span>
+          <span>
+            第 {currentParaLoc.page} / {totalPages} 頁 ・ 第 {activeParaIdx + 1} 段 ・ 第 {activeColOffset + 1} 格
+          </span>
+        </div>
+        <div className="status-group">
+          <span>
+            版面：{doc.layout.width}×{doc.layout.height}
+          </span>
+          <span>
+            粵語字庫 v{versions?.cantoneseVersion ?? '…'} ({dictEntryCount.toLocaleString()} 詞) ・ liblouis v
+            {versions?.englishVersion ?? '…'}
+          </span>
+          <span>Dimsum Group ・ 點心點譯工具 v{APP_VERSION} ({desktop ? '桌面版' : '網頁版'})</span>
+        </div>
+      </footer>
+
+      {/* ==================== Accessible Modal Dialogs ==================== */}
+
+      {activeDialog === 'manual' && activePhrase && (
+        <ManualTranslateModal
+          phrase={activePhrase}
+          homophones={activePhrase.mode === 'C' ? engineService.lookupHomophones(activePhrase.braille) : []}
+          onClose={() => setActiveDialog(null)}
+          onApply={({ text, braille, locked, saveToUserDict }) => {
+            commitDocument((prev) => ({
+              ...prev,
+              paragraphs: prev.paragraphs.map((p, pIdx) =>
+                pIdx !== activeParaIdx
+                  ? p
+                  : {
+                      ...p,
+                      phrases: p.phrases.map((item, i) =>
+                        i === activePhraseIdx
+                          ? {
+                              ...item,
+                              text,
+                              braille,
+                              locked: locked || undefined,
+                              manual: true,
+                            }
+                          : item,
+                      ),
+                    },
+              ),
+            }));
+            if (saveToUserDict && text.trim() && braille.trim()) {
+              const nextUser = [
+                { word: text.trim(), braille: unicodeBrailleToAscii(braille, false) },
+                ...userCustomDict.filter((e) => e.word !== text.trim()),
+              ];
+              setUserCustomDict(nextUser);
+              engineService.saveUserCustomDict(nextUser);
+            }
+            setActiveDialog(null);
+            announce(`已手動更新「${text}」的翻譯`);
+          }}
+        />
+      )}
+
+      {activeDialog === 'customDict' && (
+        <CustomDictModal
+          userEntries={userCustomDict}
+          docEntries={doc.customDict}
+          initialWord={activePhrase?.text ?? ''}
+          initialBraille={activePhrase ? unicodeBrailleToAscii(activePhrase.braille, false) : ''}
+          onSaveUserEntries={(entries) => {
+            setUserCustomDict(entries);
+            engineService.saveUserCustomDict(entries);
+            announce(`已儲存個人永久詞庫（共 ${entries.length} 條）`);
+          }}
+          onSaveDocEntries={(entries) => {
+            engineService.setDocumentCustomDict(entries);
+            commitDocument((prev) => ({ ...prev, customDict: entries }));
+            announce(`已更新本文件內嵌詞庫（共 ${entries.length} 條）`);
+          }}
+          onClose={() => setActiveDialog(null)}
+        />
+      )}
+
+      {(activeDialog === 'find' || activeDialog === 'replace') && (
+        <FindReplaceModal
+          initialQuery={findQuery}
+          initialReplace={replaceText}
+          showReplace={activeDialog === 'replace'}
+          targetPane={activePane}
+          onFindNext={handleFindNext}
+          onReplaceOne={handleReplaceOne}
+          onReplaceAll={handleReplaceAll}
+          onClose={() => setActiveDialog(null)}
+        />
+      )}
+
+      {activeDialog === 'goto' && (
+        <GoToModal
+          totalPages={totalPages}
+          currentPage={currentParaLoc.page}
+          onGoTo={handleGoTo}
+          onClose={() => setActiveDialog(null)}
+        />
+      )}
+
+      {activeDialog === 'layout' && (
+        <LayoutModal
+          layout={doc.layout}
+          onSave={(nextLayout: PageLayout) => {
+            commitDocument((prev) => ({ ...prev, layout: nextLayout }));
+            announce(`已套用新點字版面：每行 ${nextLayout.width} 格，每頁 ${nextLayout.height} 行`);
+          }}
+          onClose={() => setActiveDialog(null)}
+        />
+      )}
+
+      {activeDialog === 'print' && (
+        <PrintPreviewModal
+          doc={doc}
+          onExportBrf={() => void handleExportBrf()}
+          onAnnounce={announce}
+          onClose={() => setActiveDialog(null)}
+        />
+      )}
+
+      {activeDialog === 'updates' && versions && (
+        <UpdatesModal
+          versions={versions}
+          liblouisWasmVersion={liblouisWasmVersion}
+          onCheckTables={async () => {
+            const { check } = await checkForTableUpdates(versions);
+            return check;
+          }}
+          onApplyTableUpdate={async (kind) => {
+            const res = await engineService.applyTableUpdate(kind);
+            setVersions(res.versions);
+            setDictEntryCount(engineService.dict.getStats().entryCount);
+            setUpdateBanner(null);
+            announce(
+              kind === 'cantonese'
+                ? `已更新點心粵語字庫至 v${res.version}`
+                : `已更新官方 liblouis 英文點字表至 v${res.version}`,
+            );
+          }}
+          onRollbackTables={async () => {
+            const restored = await engineService.rollbackToBundledTables();
+            setVersions(restored);
+            setDictEntryCount(engineService.dict.getStats().entryCount);
+            announce('已還原至隨程式內建字表');
+          }}
+          onClose={() => setActiveDialog(null)}
+        />
+      )}
+
+      {activeDialog === 'help' && <HelpModal onClose={() => setActiveDialog(null)} />}
+    </div>
+  );
+}

@@ -7,9 +7,9 @@
 use serde::{Deserialize, Serialize};
 
 pub const RELEASES_API_URL: &str =
-    "https://api.github.com/repos/dimsumgroup/dimsum-braille-translator/releases/latest";
+    "https://api.github.com/repos/dimsumgroup/dimsum-braille-transcribe/releases/latest";
 pub const RELEASES_PAGE_URL: &str =
-    "https://github.com/dimsumgroup/dimsum-braille-translator/releases/latest";
+    "https://github.com/dimsumgroup/dimsum-braille-transcribe/releases/latest";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -75,7 +75,7 @@ fn pick_os_download_url(release: &GitHubRelease) -> String {
 
 pub async fn check_latest_release(current_version: &str) -> Result<DesktopAppUpdateInfo, String> {
     let client = reqwest::Client::builder()
-        .user_agent(format!("dimsum-braille-translator/{}", current_version))
+        .user_agent(format!("dimsum-braille-transcribe/{}", current_version))
         .timeout(std::time::Duration::from_secs(12))
         .build()
         .map_err(|e| format!("建立網路連線失敗：{}", e))?;

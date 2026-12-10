@@ -1,5 +1,5 @@
 /**
- * `.bxb` Project File Codec for 點心點譯工具 (Dimsum Braille Translator).
+ * `.bxb` Project File Codec for 點心點譯工具 (Dimsum Braille Transcribe).
  *
  * Format: Gzip-compressed UTF-8 JSON storing complete BxbDocument state
  * (metadata, page layout, paragraphs, dual-view phrases, cellsPerChar,

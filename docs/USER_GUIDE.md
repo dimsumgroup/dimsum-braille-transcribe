@@ -1,10 +1,10 @@
 # 點心點譯工具 — 使用者說明手冊
 
-**點心點譯工具（Dimsum Braille Translator）** 是由 **Dimsum Group** 開發及免費開源的粵語與英文雙向點字轉譯編輯工具，支援 **網頁版（免安裝）**、**Windows 桌面版** 及 **macOS 桌面版**。
+**點心點譯工具（Dimsum Braille Transcribe）** 是由 **Dimsum Group** 開發及免費開源的粵語與英文雙向點字轉譯編輯工具，支援 **網頁版（免安裝）**、**Windows 桌面版** 及 **macOS 桌面版**。
 
-- **網頁版網址**：<https://translate.dimsumbrl.work>
+- **網頁版網址**：<https://transcribe.dimsumbrl.work>
 - **Dimsum Group 官方網站**：<https://www.dimsumbrl.work/>
-- **Windows / macOS 桌面版下載**：<https://github.com/dimsumgroup/dimsum-braille-translator/releases/latest>
+- **Windows / macOS 桌面版下載**：<https://github.com/dimsumgroup/dimsum-braille-transcribe/releases/latest>
 
 > 本工具由 **Dimsum Group** 獨立研發，與同團隊開發的「點心粵語點字輸入法（Dimsum Braille IME）」一脈相承，共享同一套經香港視障社群反覆校對的 **23.5 萬詞香港粵語點字字庫**，並內建官方最新版 **liblouis** 英文及電腦點字引擎，提供專為螢幕閱讀器與點字顯示器設計的跨平台點字編輯體驗。
 
@@ -94,7 +94,7 @@
 
 點心點譯工具將「點心粵語字庫」、「官方 liblouis 英文點字表」與「主程式」完全模組化分離：
 
-- **網頁版（`translate.dimsumbrl.work`）**：每次開啟網頁時會於背景**自動檢查並安全更新**最新的粵語字庫與官方英文點字表（經 SHA-256 校驗），並快取於瀏覽器支援離線使用。
+- **網頁版（`transcribe.dimsumbrl.work`）**：每次開啟網頁時會於背景**自動檢查並安全更新**最新的粵語字庫與官方英文點字表（經 SHA-256 校驗），並快取於瀏覽器支援離線使用。
 - **Windows / macOS 桌面版**：**絕不會在未經同意下強制覆蓋字表或程式**。請開啟「**工具與檢視(V) → 字表與程式更新中心…**」，可分別檢查並自行選擇是否更新：
   1. 點心粵語點字字庫（中文）
   2. 官方 liblouis 英文及電腦點字表
@@ -119,8 +119,8 @@
 
 - **開發團隊**：**Dimsum Group**
 - **官方網站**：<https://www.dimsumbrl.work/>
-- **網頁版服務**：<https://translate.dimsumbrl.work>
-- **開源專案庫**：<https://github.com/dimsumgroup/dimsum-braille-translator>
+- **網頁版服務**：<https://transcribe.dimsumbrl.work>
+- **開源專案庫**：<https://github.com/dimsumgroup/dimsum-braille-transcribe>
 - **版權宣告**：Copyright © 2026 Dimsum Group.
 - **開源授權**：
   - 本程式原始碼採用 **MIT License** 免費開源，歡迎社群共同測試、回報錯字與參與貢獻。

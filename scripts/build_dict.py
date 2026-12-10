@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Build and verify the cleaned Cantonese Braille lexicon for 點心點譯工具 (Dimsum Braille Translator).
+Build and verify the cleaned Cantonese Braille lexicon for 點心點譯工具 (Dimsum Braille Transcribe).
 
 Primary source:
   data/sources/dimsum_cb_spaces_sorted_fixed.dict.yaml  (Dimsum Cantonese Braille Dict v7.0)

@@ -33,18 +33,18 @@ export interface DesktopAppUpdateInfo {
   notes?: string;
 }
 
-export const APP_VERSION = '0.1.4';
+export const APP_VERSION = '0.1.5';
 
-/** Official Dimsum Group website (hub for Dimsum Braille IME, Dimsum Braille Translator, etc.). */
+/** Official Dimsum Group website (hub for Dimsum Braille IME, Dimsum Braille Transcribe, etc.). */
 export const OFFICIAL_WEBSITE_URL = 'https://www.dimsumbrl.work/';
-export const WEB_APP_URL = 'https://translate.dimsumbrl.work';
-export const REPO_URL = 'https://github.com/dimsumgroup/dimsum-braille-translator';
+export const WEB_APP_URL = 'https://transcribe.dimsumbrl.work';
+export const REPO_URL = 'https://github.com/dimsumgroup/dimsum-braille-transcribe';
 export const DESKTOP_DOWNLOAD_URL =
-  'https://github.com/dimsumgroup/dimsum-braille-translator/releases/latest';
+  'https://github.com/dimsumgroup/dimsum-braille-transcribe/releases/latest';
 
-/** Remote manifest URL hosted on Dimsum Group's translate.dimsumbrl.work for table updates. */
+/** Remote manifest URL hosted on Dimsum Group's transcribe.dimsumbrl.work for table updates. */
 export const DEFAULT_REMOTE_MANIFEST_URL =
-  'https://translate.dimsumbrl.work/tables-manifest.json';
+  'https://transcribe.dimsumbrl.work/tables-manifest.json';
 
 export function isTauriDesktop(): boolean {
   return typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__?.invoke);

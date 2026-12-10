@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Dimsum Braille Translator - 點心點譯工具",
-  "version": "0.1.4",
-  "identifier": "org.dimsumgroup.braille-translator",
+  "productName": "Dimsum Braille Transcribe - 點心點譯工具",
+  "version": "0.1.5",
+  "identifier": "org.dimsumgroup.braille-transcribe",
   "build": {
     "beforeDevCommand": "pnpm --filter @dimsum/web dev",
     "devUrl": "http://localhost:5173",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Dimsum Braille Translator - 點心點譯工具",
+        "title": "Dimsum Braille Transcribe - 點心點譯工具",
         "width": 1180,
         "height": 780,
         "minWidth": 720,
@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://translate.dimsumbrl.work https://dimsumgroup.github.io https://api.github.com https://github.com;"
+      "csp": "default-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://transcribe.dimsumbrl.work https://translate.dimsumbrl.work https://dimsumgroup.github.io https://api.github.com https://github.com;"
     }
   },
   "bundle": {

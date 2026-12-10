@@ -1,5 +1,5 @@
 /**
- * Braille Encoding & Mode Definitions for 點心點譯工具 (Dimsum Braille Translator).
+ * Braille Encoding & Mode Definitions for 點心點譯工具 (Dimsum Braille Transcribe).
  *
  * Canonical internal representation: Unicode Braille Patterns (U+2800 - U+28FF).
  * Supports lossless conversion between:

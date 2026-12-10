@@ -1,5 +1,5 @@
 /**
- * Core Document Model for 點心點譯工具 (Dimsum Braille Translator) — `.bxb` format.
+ * Core Document Model for 點心點譯工具 (Dimsum Braille Transcribe) — `.bxb` format.
  *
  * A `.bxb` document is a dual-view (Print Text + Braille) structured document inspired by
  * HKBU BRITE `.brt`, extended with per-character cell mapping (for zero-split Chinese wrapping),

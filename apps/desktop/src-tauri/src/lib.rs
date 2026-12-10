@@ -1,4 +1,4 @@
-//! 點心點譯工具（Dimsum Braille Translator）Tauri v2 Desktop Backend
+//! 點心點譯工具（Dimsum Braille Transcribe）Tauri v2 Desktop Backend
 
 pub mod menu;
 pub mod printer;

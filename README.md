@@ -1,15 +1,15 @@
-# 點心點譯工具（Dimsum Braille Translator）
+# 點心點譯工具（Dimsum Braille Transcribe）
 
 **點心點譯工具**是由 **[Dimsum Group](https://www.dimsumbrl.work/)** 開發的開源跨平台（**網頁版 PWA + Windows + macOS**）粵語及英文雙向點字轉譯編輯工具，與同團隊開發的 **[點心粵語點字輸入法（Dimsum Braille IME）](https://github.com/dimsumgroup/dimsum-braille-ime)** 一脈相承，共享同一套經香港視障社群反覆校對的粵語點字核心字庫。
 
-- **網頁免安裝版（PWA）**：<https://translate.dimsumbrl.work>
+- **網頁免安裝版（PWA）**：<https://transcribe.dimsumbrl.work>（舊網址 `translate.dimsumbrl.work` 已設為永久自動導向）
 - **Dimsum Group 官方網站**：<https://www.dimsumbrl.work/>
-- **桌面版下載（Windows / macOS）**：見 [GitHub Releases](https://github.com/dimsumgroup/dimsum-braille-translator/releases)
+- **桌面版下載（Windows / macOS）**：見 [GitHub Releases](https://github.com/dimsumgroup/dimsum-braille-transcribe/releases)
 - **使用者說明手冊**：見 [`docs/USER_GUIDE.md`](./docs/USER_GUIDE.md)（桌面版與網頁版程式內亦可按 `F1` 直接離線查閱）
 
 本專案由 **Dimsum Group** 獨立研發，結合 23.5 萬詞**點心粵語點字字庫**與最新官方 **liblouis v3.40.0** 英文／電腦點字引擎，並全面針對螢幕閱讀器（NVDA、JAWS、VoiceOver）及點字顯示器（Refreshable Braille Display）優化。
 
-> **English Summary**: *Dimsum Braille Translator* (independently developed by **Dimsum Group**, creators of [Dimsum Braille IME](https://www.dimsumbrl.work/)) is an open-source, screen-reader-first Cantonese & English bidirectional Braille translation editor for **Web (PWA at https://translate.dimsumbrl.work), Windows, and macOS**, powered by the curated Dimsum Cantonese Braille dictionary (235,172 entries) and official `liblouis v3.40.0` (UEB G1/G2, US G1/G2, Comp6, Comp8) compiled to WebAssembly.
+> **English Summary**: *Dimsum Braille Transcribe* (independently developed by **Dimsum Group**, creators of [Dimsum Braille IME](https://www.dimsumbrl.work/)) is an open-source, screen-reader-first Cantonese & English bidirectional Braille translation editor for **Web (PWA at https://transcribe.dimsumbrl.work), Windows, and macOS**, powered by the curated Dimsum Cantonese Braille dictionary (235,172 entries) and official `liblouis v3.40.0` (UEB G1/G2, US G1/G2, Comp6, Comp8) compiled to WebAssembly.
 
 ---
 
@@ -64,7 +64,7 @@
 ## 專案架構（Monorepo）
 
 ```text
-dimsum-braille-translator/
+dimsum-braille-transcribe/
 ├── data/sources/                  # 點心粵語字庫原始檔與香港參考字表
 ├── scripts/
 │   ├── build_dict.py              # 粵語字庫清洗、單格字空格校驗與 Gzip 編譯管線
@@ -79,12 +79,13 @@ dimsum-braille-translator/
 │   ├── src/codecs/                # .bxb / .brt（僅讀取）/ .brf / .txt / .docx / .rtf
 │   └── src/updates/               # 字表版本比對與 WebCrypto SHA-256 驗證
 ├── apps/web/                      # @dimsum/web：無障礙 React + Vite PWA 網頁版前端
-└── apps/desktop/                  # @dimsum/desktop：Tauri v2 Windows / macOS 原生桌面包裝
-    └── src-tauri/src/
-        ├── printer.rs             # Win32 winspool.drv & macOS/Linux CUPS RAW 點字直印
-        ├── storage.rs             # 桌面字表快取原子寫入與安全還原
-        ├── updater.rs             # GitHub Releases 自主檢查更新模組
-        └── lib.rs                 # 原生檔案對話框、.bxb/.brt 檔案關聯與 IPC 命令
+├── apps/desktop/                  # @dimsum/desktop：Tauri v2 Windows / macOS 原生桌面包裝
+│   └── src-tauri/src/
+│       ├── printer.rs             # Win32 winspool.drv & macOS/Linux CUPS RAW 點字直印
+│       ├── storage.rs             # 桌面字表快取原子寫入與安全還原
+│       ├── updater.rs             # GitHub Releases 自主檢查更新模組
+│       └── lib.rs                 # 原生檔案對話框、.bxb/.brt 檔案關聯與 IPC 命令
+└── infra/translate-redirect/      # 舊網址 translate.dimsumbrl.work 永久導向 Worker
 ```
 
 ---
@@ -129,18 +130,18 @@ pnpm --filter @dimsum/desktop test:rust
 # 啟動桌面開發模式
 pnpm --filter @dimsum/desktop dev
 
-# 建置本機平台安裝檔（Windows .msi/.exe 或 macOS .dmg）
+# 建置本機平台安裝檔（Windows .msi 或 macOS .dmg）
 pnpm --filter @dimsum/desktop build
 ```
 
-### 部署網頁版至 Cloudflare Workers（`translate.dimsumbrl.work`）
+### 部署網頁版至 Cloudflare Workers（`transcribe.dimsumbrl.work`）
 
 ```bash
 pnpm build
 CLOUDFLARE_API_TOKEN=<token> CLOUDFLARE_ACCOUNT_ID=<account_id> pnpm --filter @dimsum/web run cf:deploy
 ```
 
-> 推送至 `main` 分支時，若已於 GitHub Repository Secrets 設定 `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID`，`.github/workflows/deploy-web.yml` 亦會自動重新驗證字庫、建置 PWA 並部署至 `https://translate.dimsumbrl.work`。
+> 推送至 `main` 分支時，若已於 GitHub Repository Secrets 設定 `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID`，`.github/workflows/deploy-web.yml` 亦會自動重新驗證字庫、建置 PWA 並部署至 `https://transcribe.dimsumbrl.work`。
 
 ---
 

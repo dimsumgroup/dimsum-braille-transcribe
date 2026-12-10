@@ -1193,7 +1193,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
     {
       title: '7. 字表與程式更新說明',
       items: [
-        '網頁版（translate.dimsumbrl.work）每次開啟會自動於背景檢查並經 SHA-256 校驗後安全更新粵語字庫與官方英文點字表。',
+        '網頁版（transcribe.dimsumbrl.work）每次開啟會自動於背景檢查並經 SHA-256 校驗後安全更新粵語字庫與官方英文點字表。',
         'Windows / macOS 桌面版絕不會強制覆蓋字表或主程式：您可隨時於「工具與檢視(V) → 字表與程式更新中心…」分別選擇是否更新粵語字庫、官方 liblouis 英文點字表或主程式版本，亦可一鍵還原至內建字表。',
       ],
     },
@@ -1259,7 +1259,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
           aria-label="完整使用者說明文件內容"
         >
           <div className="card-box">
-            <strong>歡迎使用點心點譯工具（Dimsum Braille Translator）</strong>
+            <strong>歡迎使用點心點譯工具（Dimsum Braille Transcribe）</strong>
             <p style={{ margin: 0, fontSize: 13.5 }}>
               本工具由 <strong>Dimsum Group</strong> 獨立開發與維護，與同團隊的點心粵語點字輸入法共享核心粵語點字字庫，專為香港視障人士、點字轉譯員、教師及開發者設計。
             </p>
@@ -1342,7 +1342,7 @@ export function AboutModal({
         <div className="card-box">
           <div className="row-between">
             <div>
-              <strong style={{ fontSize: 16 }}>點心點譯工具（Dimsum Braille Translator）</strong>
+              <strong style={{ fontSize: 16 }}>點心點譯工具（Dimsum Braille Transcribe）</strong>
               <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
                 版本 v{APP_VERSION}（{desktop ? 'Windows / macOS 桌面版' : '網頁免安裝版 PWA'}）
               </div>
@@ -1379,7 +1379,7 @@ export function AboutModal({
               Dimsum Group 官方網站（www.dimsumbrl.work）
             </button>
             <button type="button" className="btn" onClick={() => openExternalUrl(WEB_APP_URL)}>
-              線上網頁版（translate.dimsumbrl.work）
+              線上網頁版（transcribe.dimsumbrl.work）
             </button>
             <button
               type="button"

@@ -718,8 +718,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "dimsum-braille-translator"
-version = "0.1.4"
+name = "dimsum-braille-transcribe"
+version = "0.1.5"
 dependencies = [
  "reqwest 0.12.28",
  "serde",

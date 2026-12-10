@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    dimsum_braille_translator_lib::run();
+    dimsum_braille_transcribe_lib::run();
 }

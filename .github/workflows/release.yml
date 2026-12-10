@@ -75,10 +75,9 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${TAG_NAME#v}"
-          mapfile -t ASSETS < <(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG_NAME}" --jq '.assets[] | "\(.id)|\(.name)"' | tr -d '\r')
-          for entry in "${ASSETS[@]}"; do
-            id="${entry%%|*}"
-            name="${entry#*|}"
+          ASSETS_LIST="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG_NAME}" --jq '.assets[] | "\(.id)|\(.name)"' | tr -d '\r')"
+          while IFS='|' read -r id name; do
+            [ -z "$id" ] && continue
             if [[ "$MATRIX_PLATFORM" == "windows-latest" && "$name" == *.msi ]]; then
               gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/assets/${id}" \
                 -f name="Dimsum-Braille-Transcribe_${VERSION}_x64_Setup.msi" \
@@ -92,4 +91,4 @@ jobs:
                 -f name="Dimsum-Braille-Transcribe_${VERSION}_universal.app.tar.gz" \
                 -f label="macOS 通用應用程式壓縮檔 (.app.tar.gz)" >/dev/null
             fi
-          done
+          done <<< "$ASSETS_LIST"

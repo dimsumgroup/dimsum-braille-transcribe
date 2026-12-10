@@ -29,6 +29,7 @@ import {
   type PageLayout,
   type Paragraph,
   type ParagraphAlign,
+  type TableUpdateCheckResult,
 } from '@dimsum/core';
 import {
   AboutModal,
@@ -48,6 +49,7 @@ import {
   APP_VERSION,
   DESKTOP_DOWNLOAD_URL,
   OFFICIAL_WEBSITE_URL,
+  checkDesktopAppUpdate,
   isMacPlatform,
   isTauriDesktop,
   openDesktopFileDialog,
@@ -56,6 +58,7 @@ import {
   saveBytesFile,
   takeDesktopStartupFile,
   writeDesktopPath,
+  type DesktopAppUpdateInfo,
 } from './services/platform';
 import { checkForTableUpdates, type InstalledTableVersions } from './services/tableStore';
 
@@ -150,6 +153,8 @@ export function App() {
   const [replaceText, setReplaceText] = useState('');
   const [activeDialog, setActiveDialog] = useState<ActiveDialog>(null);
   const [userCustomDict, setUserCustomDict] = useState<CustomDictEntry[]>([]);
+  const [startupTableCheck, setStartupTableCheck] = useState<TableUpdateCheckResult | null>(null);
+  const [startupAppUpdate, setStartupAppUpdate] = useState<DesktopAppUpdateInfo | null>(null);
 
   // ARIA live announcer state
   const [liveMessage, setLiveMessage] = useState('');
@@ -203,28 +208,38 @@ export function App() {
           );
         }
 
-        // Desktop: optionally check for available updates gently without auto-installing!
+        // Desktop: gently check both tables AND desktop app version on launch without auto-installing!
         if (desktop) {
-          checkForTableUpdates(res.versions)
-            .then(({ check }) => {
+          Promise.allSettled([checkForTableUpdates(res.versions), checkDesktopAppUpdate()]).then(
+            ([tableSettled, appSettled]) => {
               if (cancelled) return;
               const avail: string[] = [];
-              if (check.cantoneseUpdateAvailable) {
-                avail.push(`點心粵語字庫 v${check.latestCantoneseVersion}`);
+
+              if (appSettled.status === 'fulfilled' && appSettled.value) {
+                setStartupAppUpdate(appSettled.value);
+                if (appSettled.value.available && appSettled.value.latestVersion) {
+                  avail.push(`點心點譯工具主程式 v${appSettled.value.latestVersion}`);
+                }
               }
-              if (check.englishUpdateAvailable) {
-                avail.push(`官方 liblouis 英文點字表 v${check.latestEnglishVersion}`);
+
+              if (tableSettled.status === 'fulfilled') {
+                const { check } = tableSettled.value;
+                setStartupTableCheck(check);
+                if (check.cantoneseUpdateAvailable) {
+                  avail.push(`點心粵語字庫 v${check.latestCantoneseVersion}`);
+                }
+                if (check.englishUpdateAvailable) {
+                  avail.push(`官方 liblouis 英文點字表 v${check.latestEnglishVersion}`);
+                }
               }
+
               if (avail.length > 0) {
-                setUpdateBanner({
-                  text: `發現新字表可供選擇更新：${avail.join('、')}（請開啟「字表與程式更新中心」決定是否更新）`,
-                  warn: true,
-                });
+                const msg = `發現新版可供選擇更新：${avail.join('、')}（請開啟「字表與程式更新中心」決定是否更新）`;
+                setUpdateBanner({ text: msg, warn: true });
+                announce(msg);
               }
-            })
-            .catch(() => {
-              // Offline desktop is completely fine
-            });
+            },
+          );
         }
       })
       .catch((err) => {
@@ -2261,8 +2276,11 @@ export function App() {
         <UpdatesModal
           versions={versions}
           liblouisWasmVersion={liblouisWasmVersion}
+          initialTableCheck={startupTableCheck}
+          initialAppUpdate={startupAppUpdate}
           onCheckTables={async () => {
             const { check } = await checkForTableUpdates(versions);
+            setStartupTableCheck(check);
             return check;
           }}
           onApplyTableUpdate={async (kind) => {

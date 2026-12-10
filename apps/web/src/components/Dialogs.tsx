@@ -887,6 +887,8 @@ export function PrintPreviewModal({
 interface UpdatesModalProps {
   versions: InstalledTableVersions;
   liblouisWasmVersion: string;
+  initialTableCheck?: TableUpdateCheckResult | null;
+  initialAppUpdate?: DesktopAppUpdateInfo | null;
   onCheckTables: () => Promise<TableUpdateCheckResult>;
   onApplyTableUpdate: (kind: 'cantonese' | 'english') => Promise<void>;
   onRollbackTables: () => Promise<void>;
@@ -896,6 +898,8 @@ interface UpdatesModalProps {
 export function UpdatesModal({
   versions,
   liblouisWasmVersion,
+  initialTableCheck = null,
+  initialAppUpdate = null,
   onCheckTables,
   onApplyTableUpdate,
   onRollbackTables,
@@ -904,27 +908,47 @@ export function UpdatesModal({
   const desktop = isTauriDesktop();
   const [checking, setChecking] = useState(false);
   const [updatingKind, setUpdatingKind] = useState<string | null>(null);
-  const [checkResult, setCheckResult] = useState<TableUpdateCheckResult | null>(null);
-  const [appUpdate, setAppUpdate] = useState<DesktopAppUpdateInfo | null>(null);
+  const [checkResult, setCheckResult] = useState<TableUpdateCheckResult | null>(initialTableCheck);
+  const [appUpdate, setAppUpdate] = useState<DesktopAppUpdateInfo | null>(initialAppUpdate);
   const [message, setMessage] = useState('');
 
   const handleCheckAll = async () => {
     setChecking(true);
     setMessage('');
     try {
-      const res = await onCheckTables();
-      setCheckResult(res);
-      if (desktop) {
-        const appRes = await checkDesktopAppUpdate();
-        setAppUpdate(appRes);
+      const [tableSettled, appSettled] = await Promise.allSettled([
+        onCheckTables(),
+        desktop ? checkDesktopAppUpdate() : Promise.resolve(null),
+      ]);
+
+      const tableRes = tableSettled.status === 'fulfilled' ? tableSettled.value : null;
+      const appRes = appSettled.status === 'fulfilled' ? appSettled.value : null;
+      if (tableRes) setCheckResult(tableRes);
+      if (appRes) setAppUpdate(appRes);
+
+      if (!tableRes && !appRes) {
+        const reason =
+          tableSettled.status === 'rejected'
+            ? tableSettled.reason
+            : appSettled.status === 'rejected'
+              ? appSettled.reason
+              : '無法連線至更新伺服器';
+        setMessage(`檢查更新失敗：${reason instanceof Error ? reason.message : String(reason)}`);
+        return;
       }
-      if (!res.cantoneseUpdateAvailable && !res.englishUpdateAvailable) {
-        setMessage('所有中英文點字表目前均為最新版本。');
+
+      const anyTable = Boolean(tableRes?.cantoneseUpdateAvailable || tableRes?.englishUpdateAvailable);
+      const anyApp = Boolean(appRes?.available);
+
+      if (!anyTable && !anyApp) {
+        setMessage(desktop ? '中英文點字表與主程式目前均為最新版本。' : '所有中英文點字表目前均為最新版本。');
+      } else if (anyApp && anyTable) {
+        setMessage(`已偵測到主程式新版 v${appRes?.latestVersion} 及字表更新，請選擇需要更新的項目。`);
+      } else if (anyApp) {
+        setMessage(`已偵測到主程式新版 v${appRes?.latestVersion}（中英文點字表已是最新），可按下方按鈕下載安裝。`);
       } else {
         setMessage('已偵測到可用字表更新，請選擇需要更新的項目。');
       }
-    } catch (err) {
-      setMessage(`檢查更新失敗：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setChecking(false);
     }

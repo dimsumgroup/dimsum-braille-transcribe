@@ -159,6 +159,12 @@ export function App() {
   const brailleAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // CJK IME composition state (prevents React controlled updates from aborting Chinese IME composition)
+  const isTextComposingRef = useRef(false);
+  const [localTextDraft, setLocalTextDraft] = useState<string | null>(null);
+  const isBrailleComposingRef = useRef(false);
+  const [localBrailleDraft, setLocalBrailleDraft] = useState<string | null>(null);
+
   const announce = useCallback((msg: string) => {
     // Append invisible alternating space so identical consecutive announcements are still spoken by NVDA/VoiceOver
     announceSeqRef.current++;
@@ -260,29 +266,38 @@ export function App() {
     [],
   );
 
+  const clearEditorDrafts = useCallback(() => {
+    isTextComposingRef.current = false;
+    setLocalTextDraft(null);
+    isBrailleComposingRef.current = false;
+    setLocalBrailleDraft(null);
+  }, []);
+
   const handleUndo = useCallback(() => {
     setUndoStack((stack) => {
       if (stack.length === 0) return stack;
       const previous = stack[stack.length - 1]!;
+      clearEditorDrafts();
       setRedoStack((r) => [...r, doc]);
       setDoc(previous);
       setDirty(true);
       announce('已復原上一步');
       return stack.slice(0, -1);
     });
-  }, [doc, announce]);
+  }, [doc, announce, clearEditorDrafts]);
 
   const handleRedo = useCallback(() => {
     setRedoStack((stack) => {
       if (stack.length === 0) return stack;
       const next = stack[stack.length - 1]!;
+      clearEditorDrafts();
       setUndoStack((u) => [...u, doc]);
       setDoc(next);
       setDirty(true);
       announce('已重做');
       return stack.slice(0, -1);
     });
-  }, [doc, announce]);
+  }, [doc, announce, clearEditorDrafts]);
 
   // --- Forward sync: Print Text Editor -> Braille Editor ---
   const handlePrintTextChange = useCallback(
@@ -290,12 +305,14 @@ export function App() {
       if (!engineReady) return;
       const newLines = newText.split('\n');
       commitDocument((prev) => {
+        let changed = newLines.length !== prev.paragraphs.length;
         const nextParas: Paragraph[] = newLines.map((lineText, idx) => {
           const existing = prev.paragraphs[idx];
           const existingText = existing ? existing.phrases.map((ph) => ph.text).join('') : null;
           if (existing && existingText === lineText) {
             return existing;
           }
+          changed = true;
           const phrases = engineService.translator.translateParagraphForward(lineText, {
             mode: brailleMode,
             englishSubMode,
@@ -310,6 +327,7 @@ export function App() {
             phrases,
           };
         });
+        if (!changed) return prev;
         return { ...prev, paragraphs: nextParas };
       });
     },
@@ -329,6 +347,7 @@ export function App() {
 
       const newLines = unicodeFull.split('\n');
       commitDocument((prev) => {
+        let changed = newLines.length !== prev.paragraphs.length;
         const nextParas: Paragraph[] = newLines.map((lineBrl, idx) => {
           const existing = prev.paragraphs[idx];
           const existingBrl = existing
@@ -337,6 +356,7 @@ export function App() {
           if (existing && existingBrl === lineBrl) {
             return existing;
           }
+          changed = true;
           const phrases = engineService.translator.translateParagraphReverse(lineBrl, {
             mode: brailleMode,
             englishSubMode,
@@ -350,6 +370,7 @@ export function App() {
             phrases,
           };
         });
+        if (!changed) return prev;
         return { ...prev, paragraphs: nextParas };
       });
     },
@@ -479,6 +500,7 @@ export function App() {
     if (dirty && !window.confirm('目前文件尚未儲存，確定要開新檔案嗎？')) return;
     const fresh = createEmptyDocument('未命名文件');
     engineService.setDocumentCustomDict([]);
+    clearEditorDrafts();
     setDoc(fresh);
     setUndoStack([]);
     setRedoStack([]);
@@ -487,7 +509,7 @@ export function App() {
     setActiveParaIdx(0);
     setActivePhraseIdx(0);
     announce('已建立新的點心點譯專案檔 (.bxb)');
-  }, [dirty, announce]);
+  }, [dirty, announce, clearEditorDrafts]);
 
   const loadImportedBytes = useCallback(
     (bytes: Uint8Array, filename: string, filePath?: string) => {
@@ -498,6 +520,7 @@ export function App() {
           brailleMode,
           englishSubMode,
         );
+        clearEditorDrafts();
         setDoc(importedDoc);
         setUndoStack([]);
         setRedoStack([]);
@@ -514,7 +537,7 @@ export function App() {
         announce(msg);
       }
     },
-    [brailleMode, englishSubMode, announce],
+    [brailleMode, englishSubMode, announce, clearEditorDrafts],
   );
 
   // If Desktop app was launched by double-clicking a .bxb / .brt / .brf file, load it once ready
@@ -748,7 +771,7 @@ export function App() {
 
   const focusActiveEditor = useCallback(() => {
     const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
-    if (el && !el.disabled) {
+    if (el) {
       el.focus();
     }
   }, [activePane]);
@@ -765,14 +788,21 @@ export function App() {
     announce(next === 'braille' ? '已切換至點字編輯區' : '已切換至文字編輯區');
   }, [activePane, engineReady, bootError, announce]);
 
-  // Auto-focus #text-editor once engine is ready so NVDA / JAWS immediately enter Focus Mode
+  // Auto-focus #text-editor once engine is ready (double-rAF lets startup layout/banner settle before TSF init)
   useEffect(() => {
     if (!engineReady) return;
-    requestAnimationFrame(() => {
-      if (activeDialog === null) {
-        textAreaRef.current?.focus();
-      }
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (activeDialog === null) {
+          textAreaRef.current?.focus();
+        }
+      });
     });
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
   }, [engineReady]);
 
   // Windows Desktop: forward bare Alt tap, F10, and Alt+F/E/T/O/V/H from WebView2 to the real Win32 OS menu bar
@@ -782,6 +812,10 @@ export function App() {
     const WIN_MENU_MNEMONICS = new Set(['f', 'e', 't', 'o', 'v', 'h']);
 
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.isComposing || e.key === 'Process' || e.keyCode === 229) {
+        altTapCandidate = false;
+        return;
+      }
       if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat) {
         altTapCandidate = true;
         return;
@@ -810,7 +844,11 @@ export function App() {
     };
 
     const onKeyUp = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Alt' && altTapCandidate) {
+      if (e.isComposing || e.key === 'Process' || e.keyCode === 229) {
+        altTapCandidate = false;
+        return;
+      }
+      if (e.key === 'Alt' && altTapCandidate && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
         altTapCandidate = false;
         e.preventDefault();
         void openDesktopNativeMenu();
@@ -831,10 +869,11 @@ export function App() {
     };
   }, [desktop, mac, activeDialog]);
 
-  // --- Global BRITE-compatible Keyboard Shortcut Layer ---
+  // --- Global Keyboard Shortcut Layer ---
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (activeDialog !== null) return;
+      if (e.isComposing || e.key === 'Process' || e.keyCode === 229) return;
 
       const primary = mac ? e.metaKey : e.ctrlKey;
       const keyLower = e.key.toLowerCase();
@@ -1788,8 +1827,9 @@ export function App() {
             ref={brailleAreaRef}
             id="braille-editor"
             className="editor-textarea braille-textarea"
-            value={brailleDisplayText}
-            disabled={!engineReady}
+            value={localBrailleDraft ?? brailleDisplayText}
+            readOnly={!engineReady}
+            aria-busy={!engineReady}
             spellCheck={false}
             placeholder={
               engineReady
@@ -1799,18 +1839,48 @@ export function App() {
                 : '正在載入點心粵語字庫與官方 liblouis 英文點字引擎…'
             }
             onFocus={() => setActivePane('braille')}
-            onBlur={() => perkins.resetChord()}
+            onBlur={(e) => {
+              perkins.resetChord();
+              if (isBrailleComposingRef.current) {
+                isBrailleComposingRef.current = false;
+                const committed = e.currentTarget.value;
+                setLocalBrailleDraft(null);
+                if (engineReady) {
+                  handleBrailleTextChange(committed);
+                }
+              }
+            }}
+            onCompositionStart={() => {
+              isBrailleComposingRef.current = true;
+              setLocalBrailleDraft(brailleAreaRef.current?.value ?? brailleDisplayText);
+            }}
+            onCompositionEnd={(e) => {
+              isBrailleComposingRef.current = false;
+              const committed = e.currentTarget.value;
+              setLocalBrailleDraft(null);
+              if (!engineReady) return;
+              handleBrailleTextChange(committed);
+              updateCursorState('braille', committed, e.currentTarget.selectionStart ?? committed.length);
+            }}
             onKeyDown={perkins.handleKeyDown}
             onKeyUp={(e) => {
               perkins.handleKeyUp(e);
+              if (isBrailleComposingRef.current || e.nativeEvent.isComposing) return;
               updateCursorState('braille', e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
             }}
             onClick={(e) =>
               updateCursorState('braille', e.currentTarget.value, e.currentTarget.selectionStart ?? 0)
             }
             onChange={(e) => {
-              handleBrailleTextChange(e.target.value);
-              updateCursorState('braille', e.target.value, e.target.selectionStart ?? 0);
+              if (!engineReady) return;
+              const val = e.target.value;
+              if (isBrailleComposingRef.current || (e.nativeEvent as InputEvent).isComposing) {
+                setLocalBrailleDraft(val);
+                return;
+              }
+              setLocalBrailleDraft(null);
+              handleBrailleTextChange(val);
+              updateCursorState('braille', val, e.target.selectionStart ?? val.length);
             }}
           />
         </section>
@@ -1834,24 +1904,56 @@ export function App() {
           <textarea
             ref={textAreaRef}
             id="text-editor"
+            lang="zh-HK"
             className="editor-textarea"
-            value={printText}
-            disabled={!engineReady}
+            value={localTextDraft ?? printText}
+            readOnly={!engineReady}
+            aria-busy={!engineReady}
             placeholder={
               engineReady
                 ? '在此輸入或貼上中文、廣東話及英文內容，點字區將即時同步翻譯（或直接拖放 .bxb / .brt / .brf / .docx / .rtf / .txt 檔案至此）…'
                 : '正在載入字庫…'
             }
             onFocus={() => setActivePane('text')}
-            onKeyUp={(e) =>
-              updateCursorState('text', e.currentTarget.value, e.currentTarget.selectionStart ?? 0)
-            }
+            onBlur={(e) => {
+              if (isTextComposingRef.current) {
+                isTextComposingRef.current = false;
+                const committed = e.currentTarget.value;
+                setLocalTextDraft(null);
+                if (engineReady) {
+                  handlePrintTextChange(committed);
+                }
+              }
+            }}
+            onCompositionStart={() => {
+              isTextComposingRef.current = true;
+              setLocalTextDraft(textAreaRef.current?.value ?? printText);
+            }}
+            onCompositionEnd={(e) => {
+              isTextComposingRef.current = false;
+              const committed = e.currentTarget.value;
+              setLocalTextDraft(null);
+              if (!engineReady) return;
+              handlePrintTextChange(committed);
+              updateCursorState('text', committed, e.currentTarget.selectionStart ?? committed.length);
+            }}
+            onKeyUp={(e) => {
+              if (isTextComposingRef.current || e.nativeEvent.isComposing) return;
+              updateCursorState('text', e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
+            }}
             onClick={(e) =>
               updateCursorState('text', e.currentTarget.value, e.currentTarget.selectionStart ?? 0)
             }
             onChange={(e) => {
-              handlePrintTextChange(e.target.value);
-              updateCursorState('text', e.target.value, e.target.selectionStart ?? 0);
+              if (!engineReady) return;
+              const val = e.target.value;
+              if (isTextComposingRef.current || (e.nativeEvent as InputEvent).isComposing) {
+                setLocalTextDraft(val);
+                return;
+              }
+              setLocalTextDraft(null);
+              handlePrintTextChange(val);
+              updateCursorState('text', val, e.target.selectionStart ?? val.length);
             }}
           />
         </section>

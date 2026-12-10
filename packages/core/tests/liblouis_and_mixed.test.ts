@@ -95,4 +95,40 @@ describe('Liblouis v3.40.0 WASM & Mixed Cantonese/English Translator', () => {
     expect(retranslated.phrases[0]!.braille).toBe('⠉⠥⠎⠞⠕⠍');
     expect(retranslated.phrases[0]!.locked).toBe(true);
   });
+
+  it('always preserves exact verbatim print text (never mutates spaces or full-width chars during typing/IME)', () => {
+    const samples = [
+      'Hello ',
+      'Hello  ',
+      '   Hello',
+      'Hello 香港',
+      'Hello  香港',
+      'Hello，香港',
+      'Hello ，香港',
+      '點心 Windows ',
+      '點心  Windows  和 macOS ',
+      '點心 １２３ ＡＢＣ',
+      '元朗安寧路 123 號',
+      'ㄅㄆㄇㄉ',
+      '   ',
+    ];
+
+    for (const sample of samples) {
+      const tokens = translator.translateParagraphForward(sample, {
+        mode: 'C',
+        englishSubMode: 'ueb-g2',
+        fullWidthToHalfWidth: true,
+      });
+      expect(tokens.map((t) => t.text).join('')).toBe(sample);
+    }
+
+    // Pure English mode also preserves verbatim print text even with fullWidthToHalfWidth enabled
+    const enTokens = translator.translateParagraphForward('ＡＢＣ １２３ ', {
+      mode: 'ueb-g2',
+      englishSubMode: 'ueb-g2',
+      fullWidthToHalfWidth: true,
+    });
+    expect(enTokens.map((t) => t.text).join('')).toBe('ＡＢＣ １２３ ');
+    expect(enTokens.map((t) => t.braille).join('')).toContain('⠼⠁⠃⠉');
+  });
 });

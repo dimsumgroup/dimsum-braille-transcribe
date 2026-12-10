@@ -48,6 +48,10 @@ export function MenuBar({ groups, disabled = false, onAnnounce, onReturnFocus }:
     let altTapCandidate = false;
 
     const onWindowKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.isComposing || e.key === 'Process' || e.keyCode === 229) {
+        altTapCandidate = false;
+        return;
+      }
       if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat) {
         altTapCandidate = true;
         return;
@@ -86,7 +90,11 @@ export function MenuBar({ groups, disabled = false, onAnnounce, onReturnFocus }:
     };
 
     const onWindowKeyUp = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Alt' && altTapCandidate) {
+      if (e.isComposing || e.key === 'Process' || e.keyCode === 229) {
+        altTapCandidate = false;
+        return;
+      }
+      if (e.key === 'Alt' && altTapCandidate && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
         altTapCandidate = false;
         e.preventDefault();
         setOpenMenuIndex((prev) => {

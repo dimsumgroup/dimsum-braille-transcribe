@@ -140,7 +140,7 @@ export class MixedBrailleTranslator {
       return [
         {
           id: nextId('ph'),
-          text: prepared,
+          text,
           braille: brl,
           mode: opts.mode,
         },
@@ -150,9 +150,12 @@ export class MixedBrailleTranslator {
     // Cantonese mode (supports automatic mixed Chinese + English/numbers)
     const runs = splitMixedRuns(prepared);
     const phrases: PhraseToken[] = [];
+    let origOffset = 0;
 
     for (let rIdx = 0; rIdx < runs.length; rIdx++) {
       const run = runs[rIdx]!;
+      const origRunText = text.slice(origOffset, origOffset + run.text.length);
+      origOffset += run.text.length;
       const prevPhrase = phrases[phrases.length - 1];
       const prevEndedWithSpace =
         !prevPhrase ||
@@ -161,20 +164,40 @@ export class MixedBrailleTranslator {
       const nextRun = runs[rIdx + 1];
 
       if (run.kind === 'cantonese') {
-        // Trim boundary ASCII spaces right next to English runs (we insert explicit Braille blank cleanly)
-        let segText = run.text;
-        const hadLeadingSpace = segText.startsWith(' ');
-        const hadTrailingSpace = segText.endsWith(' ');
+        // Trim boundary ASCII spaces right next to English runs (preserving exact user spaces in ph.text)
+        let segText = origRunText;
+        let leadingSpaces = '';
+        let trailingSpaces = '';
 
-        if (rIdx > 0 && runs[rIdx - 1]!.kind === 'english' && hadLeadingSpace) {
-          segText = segText.replace(/^ +/, '');
+        if (rIdx > 0 && runs[rIdx - 1]!.kind === 'english') {
+          const m = /^ +/.exec(segText);
+          if (m) {
+            leadingSpaces = m[0];
+            segText = segText.slice(leadingSpaces.length);
+          }
         }
-        if (nextRun && nextRun.kind === 'english' && hadTrailingSpace) {
-          segText = segText.replace(/ +$/, '');
+        if (nextRun && nextRun.kind === 'english') {
+          const m = / +$/.exec(segText);
+          if (m) {
+            trailingSpaces = m[0];
+            segText = segText.slice(0, segText.length - trailingSpaces.length);
+          }
         }
 
-        // If previous run was English and didn't end with space, and this Cantonese segment starts with CJK
-        // (not punctuation that already suppresses leading space), add separator blank cell.
+        // Pure trailing spaces after an English run (e.g. user typing "Hello " before next word)
+        if (segText.length === 0 && leadingSpaces.length > 0 && !nextRun) {
+          phrases.push({
+            id: nextId('ph'),
+            text: leadingSpaces,
+            braille: BRAILLE_BLANK.repeat(leadingSpaces.length),
+            mode: opts.englishSubMode,
+            cellsPerChar: Array(leadingSpaces.length).fill(1),
+          });
+          continue;
+        }
+
+        // If previous run was English and didn't end with space, and this Cantonese segment starts with CJK,
+        // add separator blank cell while preserving exact leadingSpaces in print text.
         if (
           rIdx > 0 &&
           runs[rIdx - 1]!.kind === 'english' &&
@@ -184,23 +207,23 @@ export class MixedBrailleTranslator {
         ) {
           phrases.push({
             id: nextId('ph'),
-            text: hadLeadingSpace ? ' ' : '',
+            text: leadingSpaces,
             braille: BRAILLE_BLANK,
             mode: opts.englishSubMode,
-            cellsPerChar: hadLeadingSpace ? [1] : undefined,
+            cellsPerChar: leadingSpaces.length > 0 ? [1, ...Array(leadingSpaces.length - 1).fill(0)] : undefined,
           });
-        } else if (hadLeadingSpace && rIdx > 0 && runs[rIdx - 1]!.kind === 'english') {
-          // Preserve print space if punctuation follows
+        } else if (leadingSpaces.length > 0 && rIdx > 0 && runs[rIdx - 1]!.kind === 'english') {
           const firstCh = Array.from(segText)[0];
-          if (firstCh && isChineseOrCjkPunct(firstCh) && !prevEndedWithSpace) {
-            phrases.push({
-              id: nextId('ph'),
-              text: ' ',
-              braille: BRAILLE_BLANK,
-              mode: opts.englishSubMode,
-              cellsPerChar: [1],
-            });
-          }
+          const emitBlank = !prevEndedWithSpace && (!firstCh || isChineseOrCjkPunct(firstCh));
+          phrases.push({
+            id: nextId('ph'),
+            text: leadingSpaces,
+            braille: emitBlank ? BRAILLE_BLANK : '',
+            mode: opts.englishSubMode,
+            cellsPerChar: emitBlank
+              ? [1, ...Array(leadingSpaces.length - 1).fill(0)]
+              : Array(leadingSpaces.length).fill(0),
+          });
         }
 
         if (segText.length > 0) {
@@ -216,38 +239,48 @@ export class MixedBrailleTranslator {
           phrases.push(...cantoTokens);
         }
 
-        // If transitioning from CJK to English, insert space separator (matching dimsum.brt)
+        // If transitioning from CJK to English, insert space separator while preserving exact trailingSpaces
         if (nextRun && nextRun.kind === 'english') {
-          const lastNow = phrases[phrases.length - 1];
-          const endsBlank =
-            !lastNow ||
-            lastNow.braille.endsWith(BRAILLE_BLANK) ||
-            lastNow.braille.endsWith(' ');
-          if (!endsBlank) {
+          if (phrases.length === 0 && trailingSpaces.length > 0) {
             phrases.push({
               id: nextId('ph'),
-              text: hadTrailingSpace ? ' ' : '',
-              braille: BRAILLE_BLANK,
+              text: trailingSpaces,
+              braille: BRAILLE_BLANK.repeat(trailingSpaces.length),
               mode: opts.englishSubMode,
-              cellsPerChar: hadTrailingSpace ? [1] : undefined,
+              cellsPerChar: Array(trailingSpaces.length).fill(1),
             });
-          } else if (hadTrailingSpace && lastNow && !lastNow.text.endsWith(' ')) {
-            // Preserve the user's original print space cleanly
-            phrases.push({
-              id: nextId('ph'),
-              text: ' ',
-              braille: '',
-              mode: opts.englishSubMode,
-              cellsPerChar: [0],
-            });
+          } else {
+            const lastNow = phrases[phrases.length - 1];
+            const endsBlank =
+              !lastNow ||
+              lastNow.braille.endsWith(BRAILLE_BLANK) ||
+              lastNow.braille.endsWith(' ');
+            if (!endsBlank) {
+              phrases.push({
+                id: nextId('ph'),
+                text: trailingSpaces,
+                braille: BRAILLE_BLANK,
+                mode: opts.englishSubMode,
+                cellsPerChar:
+                  trailingSpaces.length > 0 ? [1, ...Array(trailingSpaces.length - 1).fill(0)] : undefined,
+              });
+            } else if (trailingSpaces.length > 0) {
+              phrases.push({
+                id: nextId('ph'),
+                text: trailingSpaces,
+                braille: '',
+                mode: opts.englishSubMode,
+                cellsPerChar: Array(trailingSpaces.length).fill(0),
+              });
+            }
           }
         }
       } else {
-        // English / Number / URL run
+        // English / Number / URL run (translate half-width `run.text`, preserve verbatim `origRunText`)
         const brl = this.english.translate(run.text, opts.englishSubMode);
         phrases.push({
           id: nextId('ph'),
-          text: run.text,
+          text: origRunText,
           braille: brl,
           mode: opts.englishSubMode,
         });

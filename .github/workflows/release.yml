@@ -53,11 +53,14 @@ jobs:
           releaseBody: |
             ## 點心點譯工具（Dimsum Braille Translator）${{ github.ref_name }}
 
-            - **Windows**：下載 `.msi` 或 `.exe` 安裝檔
-            - **macOS (Apple Silicon & Intel 通用版)**：下載 `.dmg` 映像檔
-            - **網頁免安裝版 (PWA)**：可直接於瀏覽器使用並自動更新中英文點字表
+            由 **[Dimsum Group](https://www.dimsumbrl.work/)** 開發與維護。
 
-            > 桌面版主程式、點心粵語字庫與官方 liblouis 英文點字表皆可於程式內「字表與程式更新中心」獨立選擇更新。
+            - **Windows**：下載 `.exe`（NSIS 安裝程式）或 `.msi` 安裝檔
+            - **macOS（Apple Silicon & Intel 通用版）**：下載 `.dmg` 映像檔
+            - **線上網頁免安裝版（PWA）**：https://translate.dimsumbrl.work
+            - **Dimsum Group 官方網站**：https://www.dimsumbrl.work/
+
+            > 程式內按 `F1` 或由「說明(H)」選單即可隨時離線查閱完整使用者說明文件與關於／版權資訊；桌面版主程式、點心粵語字庫與官方 liblouis 英文點字表皆可於「字表與程式更新中心」獨立選擇更新。
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

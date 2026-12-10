@@ -13,11 +13,16 @@ import {
 } from '@dimsum/core';
 import {
   APP_VERSION,
+  DESKTOP_DOWNLOAD_URL,
+  OFFICIAL_WEBSITE_URL,
+  REPO_URL,
+  WEB_APP_URL,
   checkDesktopAppUpdate,
   installDesktopAppUpdate,
   isMacPlatform,
   isTauriDesktop,
   listSystemPrinters,
+  openExternalUrl,
   sendRawToEmbosser,
   type DesktopAppUpdateInfo,
   type PrinterInfo,
@@ -1072,14 +1077,22 @@ export function UpdatesModal({
   );
 }
 
-/* ==================== 8. Help & Keyboard Shortcuts (F1) ==================== */
+/* ==================== 8. User Manual & Keyboard Shortcuts (F1) ==================== */
 
-export function HelpModal({ onClose }: { onClose: () => void }) {
+interface HelpModalProps {
+  initialTab?: 'guide' | 'shortcuts';
+  onOpenAbout?: () => void;
+  onClose: () => void;
+}
+
+export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpModalProps) {
   const mac = isMacPlatform();
+  const desktop = isTauriDesktop();
   const mod = mac ? 'Cmd' : 'Ctrl';
   const alt = mac ? 'Option' : 'Alt';
+  const [tab, setTab] = useState<'guide' | 'shortcuts'>(initialTab);
 
-  const sections: Array<{ title: string; rows: Array<[string, string]> }> = [
+  const shortcutSections: Array<{ title: string; rows: Array<[string, string]> }> = [
     {
       title: '編輯區與點字輸入模式（對齊亮點 BRITE）',
       rows: [
@@ -1130,45 +1143,261 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     },
   ];
 
+  const guideSections: Array<{ title: string; items: string[] }> = [
+    {
+      title: '1. 快速上手與雙視窗同步',
+      items: [
+        '點心點譯工具設有「點字編輯區」與「文字編輯區」，兩者即時雙向同步：在文字區輸入繁體中文、廣東話口語或英文會立即轉譯成點字；在點字區輸入點字亦會即時反譯回文字。',
+        '按 F6（或 Ctrl+Tab）即可在兩個編輯區之間快速切換焦點。點字編輯區預設輸出標準 Unicode 六點點字（U+2800–U+28FF），接上點字顯示器即可直接摸讀，亦可於工具列切換為 NABCC ASCII 檢視。',
+      ],
+    },
+    {
+      title: '2. 粵語點字特色與零聲母單格字空方規則',
+      items: [
+        '內建 Dimsum Group 團隊反覆校對的 23.5 萬詞香港粵語點字字庫，自動分辨多音詞（如「銀行／行動／行街」、「音樂／快樂」、「方便／便宜」），並支援最新官方 liblouis 英文點字（UEB / US 1 級與 2 級、Comp6、Comp8）。',
+        '凡屬零聲母第一／七聲的單格中文字（例如「安 ⠝」、「屋 ⠟」、「伊 ⠊」、「於 ⠹」等），點字輸出與壓印排版均會自動於該字後方保留一個空方（⠀），方便摸讀分辨；40 格自動換行時亦絕不會將任何中文字拆斷至兩行。',
+      ],
+    },
+    {
+      title: '3. 逐詞校對、鎖定與自訂詞庫',
+      items: [
+        '畫面下方的「逐詞對照列」會列出目前段落每個詞語的對應點字。選取任意詞元後按 Shift+F11 可手動修改點字或挑選同音候選字；按 F12 可鎖定該詞元，防止重新翻譯時被覆蓋。',
+        `按 ${mod}+F11 可開啟「自訂詞庫」，分為「個人永久詞庫」（本機所有文件通用，永不被字表更新覆蓋）與「本文件詞庫」（隨 .bxb 專案檔一同儲存及分享）。`,
+      ],
+    },
+    {
+      title: '4. Perkins 六鍵點字輸入模式',
+      items: [
+        `按 ${alt}+6（或按工具列「Perkins 六鍵」按鈕）即可於一般電腦鍵盤使用六鍵並擊打點字：左手 F=1、D=2、S=3；右手 J=4、K=5、L=6；Space（空白鍵）= 輸入空方。`,
+        '請先按 F6 將焦點移至「點字編輯區」，同時按下所需點位再放開即可輸入一格點字，同時即時反譯成中文或英文。',
+      ],
+    },
+    {
+      title: '5. 專案檔 .bxb、舊版亮點 .brt 與多格式匯入匯出',
+      items: [
+        '支援開啟 .bxb（本工具專案檔）、舊版亮點 .brt、Word (.docx)、.rtf、點字壓印檔 (.brf / .brl) 及純文字 (.txt，自動偵測 UTF-8 / UTF-16 / Big5-HKSCS)。',
+        '為保護舊檔，開啟舊版亮點 .brt 檔後，按儲存一律會另存為新版 .bxb 專案檔，不會覆蓋或損壞原有 .brt 檔案。',
+        '透過「檔案(F)」選單亦可隨時匯出 .brf 點字壓印檔、Unicode 點字 .txt 或明眼純文字 .txt。',
+      ],
+    },
+    {
+      title: '6. 點字排版、預覽與點字機壓印',
+      items: [
+        `於「格式(O) → 點字頁面與排版設定…」可設定每行格數（預設 40 格）、每頁行數（預設 26 行）、首行縮排、段點縮排與頁首頁碼（$page）。`,
+        desktop
+          ? `按 ${mod}+P 開啟「列印預覽與點字機壓印」，支援逐頁預覽 Unicode／ASCII／雙視對照，並可直接以 RAW 模式直印至 Windows / macOS 點字打印機（如 Index、Juliet、Braillo），或匯出 .brf 交由 Index BrailleApp / Duxbury 列印。`
+          : `按 ${mod}+P 可逐頁預覽並匯出 .brf 壓印檔交由 Index BrailleApp / Duxbury 列印；如需透過 USB／網絡直接 RAW 傳送至點字打印機，建議下載 Windows / macOS 桌面版。`,
+      ],
+    },
+    {
+      title: '7. 字表與程式更新說明',
+      items: [
+        '網頁版（translate.dimsumbrl.work）每次開啟會自動於背景檢查並經 SHA-256 校驗後安全更新粵語字庫與官方英文點字表。',
+        'Windows / macOS 桌面版絕不會強制覆蓋字表或主程式：您可隨時於「工具與檢視(V) → 字表與程式更新中心…」分別選擇是否更新粵語字庫、官方 liblouis 英文點字表或主程式版本，亦可一鍵還原至內建字表。',
+      ],
+    },
+    {
+      title: '8. 螢幕閱讀器（NVDA / JAWS / VoiceOver）貼士',
+      items: [
+        `可使用 ${alt}+Shift+P / B / W / R 隨時語音報讀目前頁碼、點字模式、焦點編輯區與游標格數。`,
+        '低視力使用者可於「工具與檢視(V)」切換「淺色紙感」、「深色護眼」或「黃黑超高對比」主題，並可自由放大或縮小介面字體。',
+      ],
+    },
+  ];
+
   return (
     <AccessibleModal
-      title="點心點譯工具 — 操作簡介與快捷鍵（F1）"
+      title="點心點譯工具 — 使用者說明文件與快捷鍵（F1）"
       onClose={onClose}
       footer={
-        <button type="button" className="btn btn-primary" onClick={onClose}>
-          關閉說明
-        </button>
+        <>
+          {onOpenAbout && (
+            <button type="button" className="btn" onClick={onOpenAbout}>
+              關於我們與版權說明
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => openExternalUrl(OFFICIAL_WEBSITE_URL)}
+          >
+            Dimsum Group 官方網站
+          </button>
+          <button type="button" className="btn btn-primary" onClick={onClose}>
+            關閉說明
+          </button>
+        </>
       }
     >
-      <p style={{ margin: 0 }}>
-        <strong>點心點譯工具</strong>由 <strong>Dimsum Group</strong> 開發與維護，與同團隊的{' '}
-        <a href="https://www.dimsumbrl.work/" target="_blank" rel="noreferrer">
-          點心粵語點字輸入法（Dimsum Braille IME）
-        </a>
-        共享同一套經香港視障社群反覆校對的 23.5 萬詞粵語點字字庫，並整合官方最新版 liblouis 英文點字引擎。本工具完整保留亮點（BRITE）操作習慣，所有專案一律儲存為{' '}
-        <code>.bxb</code> 檔案（可開啟舊版亮點 <code>.brt</code> 檔並另存為 <code>.bxb</code>）。
-      </p>
-      {sections.map((sec) => (
-        <div key={sec.title}>
-          <h3 style={{ margin: '8px 0 6px', fontSize: 15 }}>{sec.title}</h3>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th style={{ width: '34%' }}>快捷鍵</th>
-                <th>功能說明</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sec.rows.map(([k, desc]) => (
-                <tr key={k}>
-                  <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{k}</td>
-                  <td>{desc}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="tab-row" role="tablist" aria-label="說明文件分頁">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'guide'}
+          className={`btn ${tab === 'guide' ? 'btn-primary' : ''}`}
+          onClick={() => setTab('guide')}
+        >
+          完整使用者說明文件
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'shortcuts'}
+          className={`btn ${tab === 'shortcuts' ? 'btn-primary' : ''}`}
+          onClick={() => setTab('shortcuts')}
+        >
+          快捷鍵一覽表（{mac ? 'macOS' : 'Windows'}）
+        </button>
+      </div>
+
+      {tab === 'guide' ? (
+        <div className="guide-content" role="tabpanel" aria-label="完整使用者說明文件">
+          <div className="card-box">
+            <strong>歡迎使用點心點譯工具（Dimsum Braille Translator）</strong>
+            <p style={{ margin: 0, fontSize: 13.5 }}>
+              本工具由 <strong>Dimsum Group</strong> 開發與維護，與同團隊的點心粵語點字輸入法共享核心粵語點字字庫，並完整延續亮點（BRITE）操作習慣，專為香港視障人士、點字轉譯員、教師及開發者設計。
+            </p>
+          </div>
+          {guideSections.map((sec) => (
+            <section key={sec.title} className="guide-section">
+              <h3>{sec.title}</h3>
+              <ul>
+                {sec.items.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </section>
+          ))}
         </div>
-      ))}
+      ) : (
+        <div role="tabpanel" aria-label="快捷鍵一覽表">
+          {shortcutSections.map((sec) => (
+            <div key={sec.title} style={{ marginBottom: 10 }}>
+              <h3 style={{ margin: '8px 0 6px', fontSize: 15 }}>{sec.title}</h3>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: '34%' }}>快捷鍵</th>
+                    <th>功能說明</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sec.rows.map(([k, desc]) => (
+                    <tr key={k}>
+                      <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{k}</td>
+                      <td>{desc}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+        </div>
+      )}
+    </AccessibleModal>
+  );
+}
+
+/* ==================== 9. About Us & Copyright Dialog ==================== */
+
+interface AboutModalProps {
+  versions: InstalledTableVersions | null;
+  liblouisWasmVersion: string;
+  dictEntryCount: number;
+  onOpenGuide: () => void;
+  onClose: () => void;
+}
+
+export function AboutModal({
+  versions,
+  liblouisWasmVersion,
+  dictEntryCount,
+  onOpenGuide,
+  onClose,
+}: AboutModalProps) {
+  const desktop = isTauriDesktop();
+
+  return (
+    <AccessibleModal
+      title="關於點心點譯工具與版權說明"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onOpenGuide}>
+            開啟使用者說明文件
+          </button>
+          <button type="button" className="btn btn-primary" onClick={onClose}>
+            關閉
+          </button>
+        </>
+      }
+    >
+      <div className="card-box">
+        <div className="row-between">
+          <div>
+            <strong style={{ fontSize: 16 }}>點心點譯工具（Dimsum Braille Translator）</strong>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
+              版本 v{APP_VERSION}（{desktop ? 'Windows / macOS 桌面版' : '網頁免安裝版 PWA'}）
+            </div>
+          </div>
+          <span className="doc-title-badge">Dimsum Group 開發</span>
+        </div>
+        <p style={{ margin: '4px 0 0', fontSize: 13.5 }}>
+          由 <strong>Dimsum Group</strong> 團隊設計、開發及持續維護。本工具與同團隊開發的「點心粵語點字輸入法」一脈相承，共享同一套經香港視障社群反覆校對的粵語點字核心字庫，致力為香港視障人士提供免費、開源、跨平台且高無障礙相容的點字編輯與轉譯體驗。
+        </p>
+      </div>
+
+      <div className="card-box">
+        <strong>目前載入之引擎與字表資訊</strong>
+        <ul className="about-list">
+          <li>
+            點心粵語點字字庫：v{versions?.cantoneseVersion ?? '載入中'}（
+            {dictEntryCount > 0 ? `${dictEntryCount.toLocaleString()} 詞` : '載入中'}）
+          </li>
+          <li>
+            官方 liblouis 英文／電腦點字引擎：v{liblouisWasmVersion || versions?.englishVersion || '載入中'}（UEB 1/2 級、US 1/2 級、Comp6、Comp8）
+          </li>
+          <li>專案檔格式：點心點譯專案檔（<code>.bxb</code>，相容開啟舊版亮點 <code>.brt</code>）</li>
+        </ul>
+      </div>
+
+      <div className="card-box">
+        <strong>官方網站與相關連結</strong>
+        <div className="about-links">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => openExternalUrl(OFFICIAL_WEBSITE_URL)}
+          >
+            Dimsum Group 官方網站（www.dimsumbrl.work）
+          </button>
+          <button type="button" className="btn" onClick={() => openExternalUrl(WEB_APP_URL)}>
+            線上網頁版（translate.dimsumbrl.work）
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => openExternalUrl(DESKTOP_DOWNLOAD_URL)}
+          >
+            下載 Windows / macOS 桌面版（GitHub Releases）
+          </button>
+          <button type="button" className="btn" onClick={() => openExternalUrl(REPO_URL)}>
+            GitHub 開源原始碼與問題回報
+          </button>
+        </div>
+      </div>
+
+      <div className="card-box">
+        <strong>版權聲明與開源授權</strong>
+        <p style={{ margin: 0, fontSize: 13 }}>
+          Copyright © 2026 <strong>Dimsum Group</strong>. All rights reserved.
+        </p>
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+          本應用程式原始碼以 <strong>MIT License</strong> 免費開源；內嵌之英文與電腦點字轉譯引擎{' '}
+          <strong>liblouis</strong>（以獨立 WebAssembly 模組與官方點字表載入）依據{' '}
+          <strong>GNU Lesser General Public License v2.1 or later（LGPL-2.1+）</strong> 授權。感謝香港視障社群及歷代粵語點字工具推動者的貢獻。
+        </p>
+      </div>
     </AccessibleModal>
   );
 }

@@ -197,6 +197,17 @@ async fn install_app_update(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") {
+        return Err("僅允許開啟安全的 https:// 外部網址".to_string());
+    }
+    app.opener()
+        .open_url(trimmed, None::<&str>)
+        .map_err(|e| format!("無法開啟外部連結：{}", e))
+}
+
 fn find_startup_file_from_args() -> Option<PathBuf> {
     std::env::args_os()
         .skip(1)
@@ -232,6 +243,7 @@ pub fn run() {
             reset_cached_tables,
             check_app_update,
             install_app_update,
+            open_external_url,
         ])
         .run(tauri::generate_context!())
         .expect("啟動點心點譯工具桌面版時發生錯誤");

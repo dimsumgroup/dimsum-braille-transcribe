@@ -3,8 +3,9 @@
 **點心點譯工具**是由 **[Dimsum Group](https://www.dimsumbrl.work/)** 開發的開源跨平台（**網頁版 PWA + Windows + macOS**）粵語及英文雙向點字轉譯編輯工具，與同團隊開發的 **[點心粵語點字輸入法（Dimsum Braille IME）](https://github.com/dimsumgroup/dimsum-braille-ime)** 一脈相承，共享同一套經香港視障社群反覆校對的粵語點字核心字庫。
 
 - **網頁免安裝版（PWA）**：<https://translate.dimsumbrl.work>
-- **點心粵語點字輸入法官網**：<https://www.dimsumbrl.work/>
+- **Dimsum Group 官方網站**：<https://www.dimsumbrl.work/>
 - **桌面版下載（Windows / macOS）**：見 [GitHub Releases](https://github.com/dimsumgroup/dimsum-braille-translator/releases)
+- **使用者說明手冊**：見 [`docs/USER_GUIDE.md`](./docs/USER_GUIDE.md)（桌面版與網頁版程式內亦可按 `F1` 直接離線查閱）
 
 本專案延續香港盲人社群長期熟悉的**亮點（BRITE）**操作流程與快捷鍵，結合 23.5 萬詞**點心粵語點字字庫**與最新官方 **liblouis v3.40.0** 英文／電腦點字引擎，並全面針對螢幕閱讀器（NVDA、JAWS、VoiceOver）及點字顯示器（Refreshable Braille Display）優化。
 

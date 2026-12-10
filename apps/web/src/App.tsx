@@ -30,6 +30,7 @@ import {
   type ParagraphAlign,
 } from '@dimsum/core';
 import {
+  AboutModal,
   CustomDictModal,
   FindReplaceModal,
   GoToModal,
@@ -44,9 +45,12 @@ import { usePerkinsInput } from './hooks/usePerkinsInput';
 import { engineService } from './services/engineService';
 import {
   APP_VERSION,
+  DESKTOP_DOWNLOAD_URL,
+  OFFICIAL_WEBSITE_URL,
   isMacPlatform,
   isTauriDesktop,
   openDesktopFileDialog,
+  openExternalUrl,
   saveBytesFile,
   takeDesktopStartupFile,
   writeDesktopPath,
@@ -65,7 +69,9 @@ type ActiveDialog =
   | 'layout'
   | 'print'
   | 'updates'
-  | 'help';
+  | 'help'
+  | 'shortcuts'
+  | 'about';
 
 function getLineAndCol(value: string, offset: number): { paraIdx: number; colOffset: number } {
   const safe = Math.max(0, Math.min(offset, value.length));
@@ -1207,7 +1213,8 @@ export function App() {
         id: 'help',
         label: '說明(H)',
         items: [
-          { id: 'guide', label: '操作簡介與快捷鍵總表', shortcut: 'F1', onSelect: () => setActiveDialog('help') },
+          { id: 'guide', label: '使用者說明文件…', shortcut: 'F1', onSelect: () => setActiveDialog('help') },
+          { id: 'shortcuts', label: '快捷鍵一覽表…', onSelect: () => setActiveDialog('shortcuts') },
           { id: 'sep1', label: '', separator: true },
           {
             id: 'sp-page',
@@ -1229,10 +1236,24 @@ export function App() {
           },
           { id: 'sep-dimsum', label: '', separator: true },
           {
-            id: 'dimsum-ime-home',
-            label: '點心粵語點字輸入法官網（Dimsum Group）',
-            onSelect: () => window.open('https://www.dimsumbrl.work/', '_blank', 'noopener,noreferrer'),
+            id: 'about',
+            label: '關於點心點譯工具與版權說明…',
+            onSelect: () => setActiveDialog('about'),
           },
+          {
+            id: 'dimsum-home',
+            label: 'Dimsum Group 官方網站（www.dimsumbrl.work）',
+            onSelect: () => openExternalUrl(OFFICIAL_WEBSITE_URL),
+          },
+          ...(!desktop
+            ? [
+                {
+                  id: 'download-desktop',
+                  label: '下載 Windows / macOS 桌面版…',
+                  onSelect: () => openExternalUrl(DESKTOP_DOWNLOAD_URL),
+                },
+              ]
+            : []),
         ],
       },
     ],
@@ -1603,25 +1624,59 @@ export function App() {
         </section>
       </main>
 
-      {/* 4. Status Bar (BRITE-compatible status metrics) */}
-      <footer className="status-bar" role="contentinfo" aria-label="狀態列">
-        <div className="status-group">
-          <span>{engineReady ? '● 就緒' : '◌ 載入中…'}</span>
-          <span>焦點：{activePane === 'braille' ? '點字編輯區' : '文字編輯區'}</span>
-          <span>模式：{BRAILLE_MODES[brailleMode].labelZh}</span>
-          <span>
-            第 {currentParaLoc.page} / {totalPages} 頁 ・ 第 {activeParaIdx + 1} 段 ・ 第 {activeColOffset + 1} 格
-          </span>
+      {/* 4. Status Bar + Dimsum Group Copyright & Desktop Download Footer */}
+      <footer className="app-footer" role="contentinfo" aria-label="狀態列與版權資訊">
+        <div className="status-bar">
+          <div className="status-group">
+            <span>{engineReady ? '● 就緒' : '◌ 載入中…'}</span>
+            <span>焦點：{activePane === 'braille' ? '點字編輯區' : '文字編輯區'}</span>
+            <span>模式：{BRAILLE_MODES[brailleMode].labelZh}</span>
+            <span>
+              第 {currentParaLoc.page} / {totalPages} 頁 ・ 第 {activeParaIdx + 1} 段 ・ 第 {activeColOffset + 1} 格
+            </span>
+          </div>
+          <div className="status-group">
+            <span>
+              版面：{doc.layout.width}×{doc.layout.height}
+            </span>
+            <span>
+              粵語字庫 v{versions?.cantoneseVersion ?? '…'} ({dictEntryCount.toLocaleString()} 詞) ・ liblouis v
+              {versions?.englishVersion ?? '…'}
+            </span>
+            <span>v{APP_VERSION} ({desktop ? '桌面版' : '網頁版'})</span>
+          </div>
         </div>
-        <div className="status-group">
-          <span>
-            版面：{doc.layout.width}×{doc.layout.height}
-          </span>
-          <span>
-            粵語字庫 v{versions?.cantoneseVersion ?? '…'} ({dictEntryCount.toLocaleString()} 詞) ・ liblouis v
-            {versions?.englishVersion ?? '…'}
-          </span>
-          <span>Dimsum Group ・ 點心點譯工具 v{APP_VERSION} ({desktop ? '桌面版' : '網頁版'})</span>
+
+        <div className="copyright-bar">
+          <div className="copyright-group">
+            <span>
+              © 2026 <strong>Dimsum Group</strong> 開發與維護（MIT 開源授權 ・ 英文引擎 liblouis LGPL-2.1+）
+            </span>
+            <button type="button" className="footer-link-btn" onClick={() => setActiveDialog('help')}>
+              使用者說明
+            </button>
+            <button type="button" className="footer-link-btn" onClick={() => setActiveDialog('about')}>
+              關於我們與版權
+            </button>
+            <button
+              type="button"
+              className="footer-link-btn"
+              onClick={() => openExternalUrl(OFFICIAL_WEBSITE_URL)}
+            >
+              Dimsum Group 官方網站 (www.dimsumbrl.work)
+            </button>
+          </div>
+          {!desktop && (
+            <div className="copyright-group">
+              <button
+                type="button"
+                className="footer-download-btn"
+                onClick={() => openExternalUrl(DESKTOP_DOWNLOAD_URL)}
+              >
+                ⬇ 下載 Windows / macOS 桌面版（支援離線使用與點字機 RAW 直印）
+              </button>
+            </div>
+          )}
         </div>
       </footer>
 
@@ -1759,7 +1814,23 @@ export function App() {
         />
       )}
 
-      {activeDialog === 'help' && <HelpModal onClose={() => setActiveDialog(null)} />}
+      {(activeDialog === 'help' || activeDialog === 'shortcuts') && (
+        <HelpModal
+          initialTab={activeDialog === 'shortcuts' ? 'shortcuts' : 'guide'}
+          onOpenAbout={() => setActiveDialog('about')}
+          onClose={() => setActiveDialog(null)}
+        />
+      )}
+
+      {activeDialog === 'about' && (
+        <AboutModal
+          versions={versions}
+          liblouisWasmVersion={liblouisWasmVersion}
+          dictEntryCount={dictEntryCount}
+          onOpenGuide={() => setActiveDialog('help')}
+          onClose={() => setActiveDialog(null)}
+        />
+      )}
     </div>
   );
 }

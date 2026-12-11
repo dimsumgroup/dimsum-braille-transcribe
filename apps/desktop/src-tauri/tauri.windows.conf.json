@@ -4,6 +4,7 @@
     "windows": {
       "wix": {
         "language": "zh-TW",
+        "version": "0.1.99.1",
         "fragmentPaths": ["wix/file-assoc.wxs"],
         "componentRefs": ["DimsumFileAssociations"]
       }

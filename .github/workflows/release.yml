@@ -98,6 +98,7 @@ jobs:
             - **Windows**：下載 `.msi` 安裝檔（統一安裝於 `Program Files`，桌面捷徑為 `Dimsum Braille Transcribe - 點心點譯工具`，支援原生選單列 `Alt+F / E / T / O / V / H`）
             - **macOS（Apple Silicon & Intel 通用版）**：下載 `.dmg` 映像檔
             - **線上網頁免安裝版（PWA）**：https://transcribe.dimsumbrl.work
+            - **線上網頁測試版（Beta PWA）**：https://beta.transcribe.dimsumbrl.work
             - **Dimsum Group 官方網站**：https://www.dimsumbrl.work/
 
             > 程式內按 `F1` 或由「說明(H)」選單即可隨時離線查閱完整使用者說明文件與關於／版權資訊；桌面版主程式、點心粵語字庫與官方 liblouis 英文點字表皆可於「字表與程式更新中心」獨立選擇更新。

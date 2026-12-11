@@ -1,0 +1,47 @@
+name: Deploy Beta Web PWA to beta.transcribe.dimsumbrl.work
+
+on:
+  push:
+    branches: [feat/ueb-math]
+  workflow_dispatch:
+
+jobs:
+  deploy-cloudflare-beta:
+    name: Build & Deploy Beta to beta.transcribe.dimsumbrl.work
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Rebuild & verify Cantonese dictionary and tables manifest
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python3 scripts/build_dict.py --verify
+          python3 scripts/build_manifest.py
+
+      - name: Install dependencies & build Beta Web PWA
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Deploy static assets to Beta Cloudflare Worker (beta.transcribe.dimsumbrl.work)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN secret not configured yet; skipping Beta Cloudflare deploy."
+            exit 0
+          fi
+          pnpm --filter @dimsum/web run cf:deploy:beta

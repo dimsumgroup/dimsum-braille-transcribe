@@ -53,6 +53,7 @@ import { engineService } from './services/engineService';
 import {
   APP_VERSION,
   DESKTOP_DOWNLOAD_URL,
+  IS_PRERELEASE,
   OFFICIAL_WEBSITE_URL,
   buildUpdateSignature,
   checkDesktopAppUpdate,
@@ -176,6 +177,8 @@ export function App() {
   const desktop = isTauriDesktop();
   const modLabel = mac ? 'Cmd' : 'Ctrl';
   const altLabel = mac ? 'Option' : 'Alt';
+  const isBetaBuild =
+    IS_PRERELEASE || (typeof window !== 'undefined' && window.location.hostname.startsWith('beta.'));
 
   // Engine boot state
   const [engineReady, setEngineReady] = useState(false);
@@ -813,8 +816,8 @@ export function App() {
   // --- Sync document title, Desktop dirty close guard, and Web beforeunload ---
   useEffect(() => {
     const cleanTitle = (doc.metadata.title || '未命名文件').replace(/\.(bxb|brt)$/i, '');
-    document.title = `${cleanTitle}.bxb${dirty ? ' *' : ''} — 點心點譯工具`;
-  }, [doc.metadata.title, dirty]);
+    document.title = `${cleanTitle}.bxb${dirty ? ' *' : ''} — 點心點譯工具${isBetaBuild ? '（測試版）' : ''}`;
+  }, [doc.metadata.title, dirty, isBetaBuild]);
 
   useEffect(() => {
     if (desktop) {
@@ -2294,6 +2297,7 @@ export function App() {
             <span className="brand-title">
               <img src="./icon.svg" alt="" aria-hidden="true" />
               點心點譯工具
+              {isBetaBuild && <span className="badge">Beta</span>}
             </span>
             {!desktop && (
               <MenuBar
@@ -2715,6 +2719,7 @@ export function App() {
             <span>
               粵語字庫 v{versions?.cantoneseVersion ?? '…'} ({dictEntryCount.toLocaleString()} 詞) ・ liblouis v
               {versions?.englishVersion ?? '…'}
+              {mathCatVersion ? ` ・ MathCAT v${mathCatVersion}` : ''}
             </span>
             <span>v{APP_VERSION} ({desktop ? '桌面版' : '網頁版'})</span>
           </div>
@@ -2723,7 +2728,7 @@ export function App() {
         <div className="copyright-bar">
           <div className="copyright-group">
             <span>
-              © 2026 <strong>Dimsum Group</strong> 開發與維護（MIT 開源授權 ・ 英文引擎 liblouis LGPL-2.1+）
+              © 2026 <strong>Dimsum Group</strong> 開發與維護（MIT 開源授權 ・ liblouis LGPL-2.1+ ・ MathCAT MIT）
             </span>
             <button type="button" className="footer-link-btn" onClick={() => setActiveDialog('help')}>
               使用者說明

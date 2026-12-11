@@ -35,14 +35,17 @@ export interface DesktopAppUpdateInfo {
   notes?: string;
 }
 
-export const APP_VERSION = '0.1.9';
+export const APP_VERSION = '0.2.0-beta.1';
+export const IS_PRERELEASE = APP_VERSION.includes('-');
 
 /** Official Dimsum Group website (hub for Dimsum Braille IME, Dimsum Braille Transcribe, etc.). */
 export const OFFICIAL_WEBSITE_URL = 'https://www.dimsumbrl.work/';
 export const WEB_APP_URL = 'https://transcribe.dimsumbrl.work';
+export const BETA_WEB_APP_URL = 'https://beta.transcribe.dimsumbrl.work';
 export const REPO_URL = 'https://github.com/dimsumgroup/dimsum-braille-transcribe';
-export const DESKTOP_DOWNLOAD_URL =
-  'https://github.com/dimsumgroup/dimsum-braille-transcribe/releases/latest';
+export const DESKTOP_DOWNLOAD_URL = IS_PRERELEASE
+  ? `${REPO_URL}/releases/tag/v${APP_VERSION}`
+  : `${REPO_URL}/releases/latest`;
 
 /** Remote manifest URL hosted on Dimsum Group's transcribe.dimsumbrl.work for table updates. */
 export const DEFAULT_REMOTE_MANIFEST_URL =

@@ -7,6 +7,7 @@ Read this file together with [`docs/HANDOFF.md`](./docs/HANDOFF.md) before modif
 - **Developer / Team:** **Dimsum Group**
 - **Official Team Website:** `https://www.dimsumbrl.work/` — ALWAYS label neutrally as **「Dimsum Group 官方網站」** (same team behind Dimsum Braille IME).
 - **Live Web PWA:** `https://transcribe.dimsumbrl.work` (hosted on Cloudflare Workers static assets; Worker name: `dimsum-braille-transcribe`).
+- **Beta Web PWA:** `https://beta.transcribe.dimsumbrl.work` (hosted on separate Cloudflare Worker `dimsum-braille-transcribe-beta`, deployed from `feat/ueb-math` via `cf deploy dist --mode beta` and [`.github/workflows/deploy-beta-web.yml`](./.github/workflows/deploy-beta-web.yml)).
 - **Legacy Domain Redirect:** `https://translate.dimsumbrl.work` permanently redirects (`301`) to `https://transcribe.dimsumbrl.work` via [`infra/translate-redirect/worker.js`](./infra/translate-redirect/worker.js) (Cloudflare Worker `dimsum-braille-translator`), which also serves a self-unregistering `/sw.js`.
 - **GitHub Repository:** `https://github.com/dimsumgroup/dimsum-braille-transcribe`
 
@@ -71,7 +72,7 @@ Check every user-facing UI string, help modal, documentation file, and release n
 | `apps/web/` | `@dimsum/web` — accessible React + Vite PWA UI shared by both Web (`transcribe.dimsumbrl.work`) and Tauri Desktop |
 | `apps/desktop/` | `@dimsum/desktop` — Tauri v2 Rust backend (async file dialogs, native Win32/AppKit menus, RAW embosser printing, table cache, GitHub update check, WiX/macOS packaging) |
 | `docs/` | `USER_GUIDE.md` (end-user manual) & `HANDOFF.md` (engineering + AI handoff guide) |
-| `.github/workflows/` | `ci.yml`, `deploy-web.yml`, `release.yml` (tags with `-` publish as GitHub Pre-release; `workflow_dispatch` uploads test artifacts), `check-liblouis-update.yml` |
+| `.github/workflows/` | `ci.yml`, `deploy-web.yml`, `deploy-beta-web.yml`, `release.yml` (tags with `-` publish as GitHub Pre-release; `workflow_dispatch` uploads test artifacts), `check-liblouis-update.yml` |
 | `infra/translate-redirect/` | Legacy `translate.dimsumbrl.work` 301 redirect Cloudflare Worker |
 
 ## 6. Verification & Build Commands
@@ -104,7 +105,7 @@ python3 -c "import xml.etree.ElementTree as ET; t=open('apps/desktop/src-tauri/w
   1. Edit `data/sources/dimsum_cb_spaces_sorted_fixed.dict.yaml` and **increment `version:` on line 5** (e.g. `"7.0"` → `"7.1"`).
   2. Push to `main`. `deploy-web.yml` runs `build_dict.py --verify` + `build_manifest.py` and deploys to `transcribe.dimsumbrl.work`.
   3. Future Desktop installer builds (`release.yml`) also auto-compile the latest `.dict.yaml` into the installer bundle.
-- **Full Desktop + Web App Release (`vX.Y.Z`):**
+- **Full Desktop + Web App Release (`vX.Y.Z` or pre-release `vX.Y.Z-beta.N`):**
   1. Bump the version string in **all 6 files** consistently:
      - `package.json`
      - `apps/web/package.json`
@@ -112,7 +113,8 @@ python3 -c "import xml.etree.ElementTree as ET; t=open('apps/desktop/src-tauri/w
      - `apps/desktop/src-tauri/tauri.conf.json`
      - `apps/desktop/src-tauri/Cargo.toml`
      - `apps/web/src/services/platform.ts` (`APP_VERSION`)
-  2. Run Section 6 checks locally and verify Web UI behavior via browser E2E if UI changed.
-  3. Update `AGENTS.md`, `docs/HANDOFF.md`, and `docs/USER_GUIDE.md` if applicable.
-  4. Commit & push `main`, then create annotated tag `vX.Y.Z` and push the tag (`git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`).
-  5. Note CI pitfalls: macOS runner uses bash 3.2 (do NOT use `mapfile`); Windows runner needs `python` + `PYTHONUTF8=1`.
+  2. **Pre-release MSI / macOS rule:** Because Windows Installer `ProductVersion` forbids `-beta.N` suffixes, whenever `version` contains a pre-release hyphen (e.g. `0.2.0-beta.1`), MUST set a strictly monotonic numeric `bundle.windows.wix.version` in [`tauri.windows.conf.json`](./apps/desktop/src-tauri/tauri.windows.conf.json) (e.g. `"0.1.99.1"`, between `0.1.9` and `0.2.0`) and `bundle.macOS.bundleVersion` in [`tauri.macos.conf.json`](./apps/desktop/src-tauri/tauri.macos.conf.json) so WiX MSI compiles and preserves MajorUpgrade ordering. Clear/reset both overrides before shipping final stable `0.2.0`.
+  3. Run Section 6 checks locally and verify Web UI behavior via browser E2E if UI changed.
+  4. Update `AGENTS.md`, `docs/HANDOFF.md`, and `docs/USER_GUIDE.md` if applicable.
+  5. For beta testing: push branch `feat/ueb-math` (`deploy-beta-web.yml` updates `https://beta.transcribe.dimsumbrl.work`) and push pre-release tag `vX.Y.Z-beta.N` (creates GitHub Pre-release without hijacking `/releases/latest`). For stable releases: commit & push `main`, then create annotated tag `vX.Y.Z` and push (`git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`).
+  6. Note CI pitfalls: macOS runner uses bash 3.2 (do NOT use `mapfile`); Windows runner needs `python` + `PYTHONUTF8=1`.

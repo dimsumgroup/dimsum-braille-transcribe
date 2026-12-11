@@ -13,6 +13,7 @@
 | **團隊名稱** | Dimsum Group |
 | **官方團隊網站** | <https://www.dimsumbrl.work/>（介面與文件中一律標示為「Dimsum Group 官方網站」） |
 | **線上網頁版（PWA）** | <https://transcribe.dimsumbrl.work>（Cloudflare Workers 靜態資產託管，Worker 名稱：`dimsum-braille-transcribe`） |
+| **線上網頁測試版（Beta PWA）** | <https://beta.transcribe.dimsumbrl.work>（獨立測試 Worker 名稱：`dimsum-braille-transcribe-beta`，隨 `feat/ueb-math` 自動部署） |
 | **舊網址永久導向** | `https://translate.dimsumbrl.work` → `301` 永久導向至 `https://transcribe.dimsumbrl.work`（Worker 名稱：`dimsum-braille-translator`，程式碼位於 [`infra/translate-redirect/worker.js`](../infra/translate-redirect/worker.js)，並提供自我反註冊的 `/sw.js` 清理舊快取） |
 | **GitHub 倉庫** | <https://github.com/dimsumgroup/dimsum-braille-transcribe> |
 | **桌面版產品與捷徑名稱** | `Dimsum Braille Transcribe - 點心點譯工具`（以 `D` 開頭，方便讀屏使用者於桌面按 `D` 鍵快速定位） |
@@ -103,6 +104,7 @@
 - [`scripts/build_manifest.py`](../scripts/build_manifest.py)：產生 SHA-256 驗證清單 `tables-manifest.json`（含 `"math"` 引擎欄位），並複製 `liblouis/`、`mathcat/` 與詞庫資產至 `apps/web/public/`。
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：每次推播執行字庫與 manifest 驗證、TypeScript 檢查、Vitest 與三平台 Rust 測試。
 - [`.github/workflows/deploy-web.yml`](../.github/workflows/deploy-web.yml)：推播至 `main` 時自動重編字庫與 manifest、建置 PWA 並部署至 `transcribe.dimsumbrl.work`。
+- [`.github/workflows/deploy-beta-web.yml`](../.github/workflows/deploy-beta-web.yml)：推播至 `feat/ueb-math` 測試分支時自動建置 PWA 並部署至 `beta.transcribe.dimsumbrl.work`。
 - [`.github/workflows/release.yml`](../.github/workflows/release.yml)：建立 `v*` 標籤時，自動重編最新字庫與 manifest、編譯 Windows `.msi` 與 macOS `.dmg` 並統一重新命名安裝檔上傳至 GitHub Releases（若標籤含 `-`，例如 `v0.2.0-beta.1`，則自動標記為 Pre-release 以免覆蓋 `/releases/latest`）；另支援 `workflow_dispatch` 手動建置並上傳正規化命名的測試安裝檔 Artifact。
 - [`.github/workflows/check-liblouis-update.yml`](../.github/workflows/check-liblouis-update.yml)：每月 1 日自動檢查上游 `liblouis` 是否有新版，若有則自動建立提醒 Issue。
 
@@ -175,6 +177,7 @@
 2. **Windows 安裝檔必須只發佈 `.msi` 且檔名不含 `zh-TW`**：
    - NSIS `.exe` 安裝於 `AppData\Local` 曾有路徑與 CSP 差異問題，統一只出 `.msi` 安裝於 `Program Files`。
    - WiX 僅支援 `"language": "zh-TW"`（CP950 編碼，不支援 `zh-HK`），因此設定檔內部保留 `"zh-TW"` 供 WiX 編譯繁體中文 UI，再由 `release.yml` 自動將資產重新命名為 `Dimsum-Braille-Transcribe_<version>_x64_Setup.msi`。
+   - **Pre-release 版號限制**：Windows Installer `ProductVersion` 不可含 `-beta.1` 字串（僅限純數字 `major.minor.patch.build`）。建置如 `0.2.0-beta.1` 的測試版 `.msi` 時，必須於 [`tauri.windows.conf.json`](../apps/desktop/src-tauri/tauri.windows.conf.json) 設定遞增純數字 `bundle.windows.wix.version`（例如 `"0.1.99.1"`，介於 `0.1.9` 與 `0.2.0` 之間）及 [`tauri.macos.conf.json`](../apps/desktop/src-tauri/tauri.macos.conf.json) `bundle.macOS.bundleVersion`，確保能正常打包並無縫升級至正式版 `0.2.0`。
    - `wix/file-assoc.wxs` 所有中文內容亦必須能被 CP950 編碼，修改後務必用 Python 檢查 `.encode('cp950')`。
 3. **Windows `.bxb` 檔案關聯不可使用 Tauri 預設 `fileAssociations`**：
    - Tauri 預設 WiX 模板會產生含中文與空白的舊式 `Advertise="yes"` ProgID，在 Windows 10/11 無法正確關聯。故改為 Windows 使用 `wix/file-assoc.wxs`（`tauri.windows.conf.json`），macOS 獨立使用 `tauri.macos.conf.json`。
@@ -202,4 +205,4 @@
 - **v0.1.7**：新增未儲存變更確認視窗（新建與開啟 `.bxb` 關閉均保護）、修正 Windows `.bxb` 自動檔案關聯與 macOS Finder 雙擊開啟、修正存檔／開檔後真實檔名更新與讀屏報讀、修正 Win32 開啟／儲存對話框導致 NVDA 無聲問題。
 - **v0.1.8**：網頁版導入 File System Access API 解決另存後停留在未命名狀態與重複提示的問題；桌面版補齊小數點檔名自動加 `.bxb` 保護。
 - **v0.1.9**：實作讀屏優先更新體驗（桌面版智慧啟動更新對話框、`Alt+H` 檢查更新選單與 `Ctrl+Shift+U` 快捷鍵、原生選單動態標記、移除頁首橫幅、網頁版空閒時靜默套用新版 PWA）。
-- **feat/ueb-math（開發測試分支）**：整合 **DAISY MathCAT v0.7.8 WASM** 支援 **UEB 統一英文數學點字**；支援匯入 Word OMML 公式、MathType / Equation 3.0（OLE MTEF v3/v5）、Word 上下標、`Symbol` 字型與剪貼簿公式貼上；新增「數學試卷（算式優先）」切換（`Alt+5`）與 `MathSymbolModal`（`Ctrl/Cmd+Shift+M`）；`.github/workflows/release.yml` 新增 `-` 標籤 GitHub Pre-release 與手動建置測試包支援。
+- **v0.2.0-beta.1（`feat/ueb-math` 測試版）**：整合 **DAISY MathCAT v0.7.8 WASM** 支援 **UEB 統一英文數學點字**；支援匯入 Word OMML 公式、MathType / Equation 3.0（OLE MTEF v3/v5）、Word 上下標、`Symbol` 字型與剪貼簿公式貼上；新增「數學試卷（算式優先）」切換（`Alt+5`）與 `MathSymbolModal`（`Ctrl/Cmd+Shift+M`）；推出獨立網頁測試版 `beta.transcribe.dimsumbrl.work`（Worker `dimsum-braille-transcribe-beta`）及 GitHub Pre-release 測試通道。

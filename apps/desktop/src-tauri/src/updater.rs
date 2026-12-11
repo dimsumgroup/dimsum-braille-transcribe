@@ -39,18 +39,59 @@ struct GitHubAsset {
     browser_download_url: String,
 }
 
-pub fn parse_semver(v: &str) -> (u64, u64, u64) {
+fn split_semver_parts(v: &str) -> ((u64, u64, u64), Option<String>) {
     let cleaned = v.trim().trim_start_matches(['v', 'V']);
-    let core = cleaned.split('-').next().unwrap_or(cleaned);
+    let (core, pre) = match cleaned.split_once('-') {
+        Some((c, p)) => (c, Some(p.trim().to_string()).filter(|s| !s.is_empty())),
+        None => (cleaned, None),
+    };
     let mut parts = core.split('.');
     let major = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
     let minor = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
     let patch = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    (major, minor, patch)
+    ((major, minor, patch), pre)
+}
+
+pub fn parse_semver(v: &str) -> (u64, u64, u64) {
+    split_semver_parts(v).0
+}
+
+fn compare_prerelease(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let mut a_parts = a.split('.');
+    let mut b_parts = b.split('.');
+    loop {
+        match (a_parts.next(), b_parts.next()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(ap), Some(bp)) => {
+                let ord = match (ap.parse::<u64>(), bp.parse::<u64>()) {
+                    (Ok(an), Ok(bn)) => an.cmp(&bn),
+                    (Ok(_), Err(_)) => Ordering::Less,
+                    (Err(_), Ok(_)) => Ordering::Greater,
+                    (Err(_), Err(_)) => ap.cmp(bp),
+                };
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+        }
+    }
 }
 
 pub fn is_newer_version(current: &str, latest: &str) -> bool {
-    parse_semver(latest) > parse_semver(current)
+    let (cur_core, cur_pre) = split_semver_parts(current);
+    let (lat_core, lat_pre) = split_semver_parts(latest);
+    if lat_core != cur_core {
+        return lat_core > cur_core;
+    }
+    match (cur_pre.as_deref(), lat_pre.as_deref()) {
+        (Some(_), None) => true,
+        (None, Some(_)) => false,
+        (None, None) => false,
+        (Some(c), Some(l)) => compare_prerelease(l, c) == std::cmp::Ordering::Greater,
+    }
 }
 
 fn pick_os_download_url(release: &GitHubRelease) -> String {
@@ -134,5 +175,10 @@ mod tests {
         assert!(is_newer_version("0.1.0", "0.1.1"));
         assert!(!is_newer_version("0.1.0", "0.1.0"));
         assert!(!is_newer_version("1.2.0", "1.1.9"));
+        assert!(!is_newer_version("0.2.0-beta.1", "0.1.9"));
+        assert!(is_newer_version("0.2.0-beta.1", "0.2.0"));
+        assert!(!is_newer_version("0.2.0", "0.2.0-beta.1"));
+        assert!(is_newer_version("0.2.0-beta.1", "0.2.0-beta.2"));
+        assert!(!is_newer_version("0.2.0-beta.2", "0.2.0-beta.1"));
     }
 }

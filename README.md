@@ -3,6 +3,7 @@
 **點心點譯工具**是由 **[Dimsum Group](https://www.dimsumbrl.work/)** 開發的開源跨平台（**網頁版 PWA + Windows + macOS**）粵語及英文雙向點字轉譯編輯工具，與同團隊開發的 **[點心粵語點字輸入法（Dimsum Braille IME）](https://github.com/dimsumgroup/dimsum-braille-ime)** 一脈相承，共享同一套經香港視障社群反覆校對的粵語點字核心字庫。
 
 - **網頁免安裝版（PWA）**：<https://transcribe.dimsumbrl.work>（舊網址 `translate.dimsumbrl.work` 已設為永久自動導向）
+- **網頁測試版（Beta PWA）**：<https://beta.transcribe.dimsumbrl.work>（搶先測試 UEB 數學點字與 Word 公式匯入功能）
 - **Dimsum Group 官方網站**：<https://www.dimsumbrl.work/>
 - **桌面版下載（Windows / macOS）**：見 [GitHub Releases](https://github.com/dimsumgroup/dimsum-braille-transcribe/releases)
 - **使用者說明手冊**：見 [`docs/USER_GUIDE.md`](./docs/USER_GUIDE.md)（桌面版與網頁版程式內亦可按 `F1` 直接離線查閱）
@@ -155,14 +156,17 @@ pnpm --filter @dimsum/desktop dev
 pnpm --filter @dimsum/desktop build
 ```
 
-### 部署網頁版至 Cloudflare Workers（`transcribe.dimsumbrl.work`）
+### 部署網頁版至 Cloudflare Workers（正式版 `transcribe.dimsumbrl.work` ／ 測試版 `beta.transcribe.dimsumbrl.work`）
 
 ```bash
 pnpm build
 CLOUDFLARE_API_TOKEN=<token> CLOUDFLARE_ACCOUNT_ID=<account_id> pnpm --filter @dimsum/web run cf:deploy
+
+# 部署 UEB 數學測試版（Beta PWA）
+CLOUDFLARE_API_TOKEN=<token> CLOUDFLARE_ACCOUNT_ID=<account_id> pnpm --filter @dimsum/web run cf:deploy:beta
 ```
 
-> 推送至 `main` 分支時，若已於 GitHub Repository Secrets 設定 `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID`，`.github/workflows/deploy-web.yml` 亦會自動重新驗證字庫、建置 PWA 並部署至 `https://transcribe.dimsumbrl.work`。
+> 推送至 `main` 分支時，若已於 GitHub Repository Secrets 設定 `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID`，`.github/workflows/deploy-web.yml` 會自動建置 PWA 並部署至 `https://transcribe.dimsumbrl.work`；推送至測試分支 `feat/ueb-math` 時，`.github/workflows/deploy-beta-web.yml` 則會部署至 `https://beta.transcribe.dimsumbrl.work`。
 
 ---
 

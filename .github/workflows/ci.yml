@@ -24,8 +24,12 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - name: Verify Cantonese dictionary pipeline
-        run: python3 scripts/build_dict.py --verify
+      - name: Verify Cantonese dictionary & manifest pipeline
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python3 scripts/build_dict.py --verify
+          python3 scripts/build_manifest.py
 
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile

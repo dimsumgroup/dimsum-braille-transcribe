@@ -6,6 +6,7 @@
 - **Dimsum Group 官方網站**：<https://www.dimsumbrl.work/>
 - **桌面版下載（Windows / macOS）**：見 [GitHub Releases](https://github.com/dimsumgroup/dimsum-braille-transcribe/releases)
 - **使用者說明手冊**：見 [`docs/USER_GUIDE.md`](./docs/USER_GUIDE.md)（桌面版與網頁版程式內亦可按 `F1` 直接離線查閱）
+- **AI 協作與工程交接文件**：見 [`AGENTS.md`](./AGENTS.md) 與 [`docs/HANDOFF.md`](./docs/HANDOFF.md)（供協作開發者與 AI Coding Agents 快速掌握架構、字庫更新與發布流程）
 
 本專案由 **Dimsum Group** 獨立研發，結合 23.5 萬詞**點心粵語點字字庫**與最新官方 **liblouis v3.40.0** 英文／電腦點字引擎，並全面針對螢幕閱讀器（NVDA、JAWS、VoiceOver）及點字顯示器（Refreshable Braille Display）優化。
 
@@ -32,7 +33,7 @@
   - **Windows / macOS 桌面版**支援直接以 **RAW 模式**傳送 7-bit ASCII BRF 至點字打印機（Windows 使用原生 Win32 `winspool.drv`，macOS 使用 CUPS `lp -o raw`），亦支援匯出格式化點字 `.brf` 交由 Index BrailleApp 或 Duxbury 列印。
 - **模組化獨立更新機制（網頁自動、桌面自主）**
   - **網頁版（PWA）**：每次開啟自動檢查 `tables-manifest.json`，背景下載並經 SHA-256 校驗後自動更新最新的點心粵語字庫與官方 liblouis 英文點字表，並支援離線快取使用。
-  - **桌面版（Windows / macOS）**：點心粵語字庫、官方 liblouis 英文點字表與主程式版本皆**不會強制覆蓋**，使用者可於「**字表與程式更新中心**」逐項自由選擇更新，並可隨時一鍵還原至內建出廠字表。
+  - **桌面版（Windows / macOS）**：點心粵語字庫、官方 liblouis 英文點字表與主程式版本皆**不會強制覆蓋**，使用者可於「**字表與程式更新中心**」（`Alt+H`／`Ctrl+Shift+U`）逐項自由選擇更新，並可隨時一鍵還原至內建出廠字表。
 
 ---
 
@@ -55,6 +56,7 @@
 | 手動翻譯片語（逐句校對） | `Shift+F11` | `Shift+F11` |
 | 自訂詞庫（個人 / 文件） | `F12` | `F12` |
 | 尋找 / 尋找下一個 / 取代 / 前往頁行欄 | `Ctrl+F` / `F3` / `Ctrl+H` / `Ctrl+G` | `Cmd+F` / `F3` / `Cmd+H` / `Cmd+G` |
+| 開啟字表與程式更新中心 | `Ctrl+Shift+U`（或 `Alt+H`） | `Cmd+Shift+U` |
 | 報讀目前位置 / 點字格數 / 字數 / 點字模式 | `Alt+Shift+P` / `B` / `W` / `R` | `Option+Shift+P` / `B` / `W` / `R` |
 | 切換全形轉半形 | `F4` | `F4` |
 | 使用者說明文件與快捷鍵 | `F1` | `F1` |
@@ -65,7 +67,11 @@
 
 ```text
 dimsum-braille-transcribe/
-├── data/sources/                  # 點心粵語字庫原始檔與香港參考字表
+├── AGENTS.md                      # AI Coding Agent 專用協作規範與必讀準則
+├── docs/
+│   ├── USER_GUIDE.md              # 完整使用者說明手冊（對應程式內 F1 說明）
+│   └── HANDOFF.md                 # 工程師與 AI 協作交接指南（架構、SOP 與歷史設計脈絡）
+├── data/sources/                  # 點心粵語字庫原始檔與香港參考字表（Web 與桌面版發行流程皆自動由此重編）
 ├── scripts/
 │   ├── build_dict.py              # 粵語字庫清洗、單格字空格校驗與 Gzip 編譯管線
 │   ├── build_liblouis_wasm.sh     # 官方 liblouis v3.40.0 Emscripten WASM 編譯腳本
@@ -80,11 +86,14 @@ dimsum-braille-transcribe/
 │   └── src/updates/               # 字表版本比對與 WebCrypto SHA-256 驗證
 ├── apps/web/                      # @dimsum/web：無障礙 React + Vite PWA 網頁版前端
 ├── apps/desktop/                  # @dimsum/desktop：Tauri v2 Windows / macOS 原生桌面包裝
-│   └── src-tauri/src/
-│       ├── printer.rs             # Win32 winspool.drv & macOS/Linux CUPS RAW 點字直印
-│       ├── storage.rs             # 桌面字表快取原子寫入與安全還原
-│       ├── updater.rs             # GitHub Releases 自主檢查更新模組
-│       └── lib.rs                 # 原生檔案對話框、.bxb/.brt 檔案關聯與 IPC 命令
+│   └── src-tauri/
+│       ├── wix/file-assoc.wxs     # Windows MSI .bxb / .brt / .brf / .brl 檔案關聯註冊表
+│       └── src/
+│           ├── menu.rs            # Windows / macOS 原生系統選單列與動態更新提示
+│           ├── printer.rs         # Win32 winspool.drv & macOS/Linux CUPS RAW 點字直印
+│           ├── storage.rs         # 桌面字表快取原子寫入與安全還原
+│           ├── updater.rs         # GitHub Releases 自主檢查更新模組
+│           └── lib.rs             # 非同步檔案對話框、.bxb 關聯啟動、未儲存關閉防護與 IPC
 └── infra/translate-redirect/      # 舊網址 translate.dimsumbrl.work 永久導向 Worker
 ```
 

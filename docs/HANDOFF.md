@@ -1,0 +1,190 @@
+# 點心點譯工具（Dimsum Braille Transcribe）工程交接與 AI 協作指南
+
+本文件提供給未來接手維護本專案的工程師、點心團隊成員，以及協助開發的 AI Coding Agents（配合根目錄 [`AGENTS.md`](../AGENTS.md) 一同使用）。
+
+> **同步維護規則（重要）**：每次對程式架構、工作流程、檔案格式、快捷鍵、字庫規則、標點設定或自動部署流程做出變動時，**必須於同一次 Commit 一併更新本文件與 [`AGENTS.md`](../AGENTS.md)**；涉及使用者操作或快捷鍵時，亦須同步更新 [`docs/USER_GUIDE.md`](./USER_GUIDE.md) 與 [`Dialogs.tsx`](../apps/web/src/components/Dialogs.tsx) 內的 `HelpModal`。
+
+---
+
+## 1. 專案現況與線上資源
+
+| 項目 | 說明 |
+| :--- | :--- |
+| **團隊名稱** | Dimsum Group |
+| **官方團隊網站** | <https://www.dimsumbrl.work/>（介面與文件中一律標示為「Dimsum Group 官方網站」） |
+| **線上網頁版（PWA）** | <https://transcribe.dimsumbrl.work>（Cloudflare Workers 靜態資產託管，Worker 名稱：`dimsum-braille-transcribe`） |
+| **舊網址永久導向** | `https://translate.dimsumbrl.work` → `301` 永久導向至 `https://transcribe.dimsumbrl.work`（Worker 名稱：`dimsum-braille-translator`，程式碼位於 [`infra/translate-redirect/worker.js`](../infra/translate-redirect/worker.js)，並提供自我反註冊的 `/sw.js` 清理舊快取） |
+| **GitHub 倉庫** | <https://github.com/dimsumgroup/dimsum-braille-transcribe> |
+| **桌面版產品與捷徑名稱** | `Dimsum Braille Transcribe - 點心點譯工具`（以 `D` 開頭，方便讀屏使用者於桌面按 `D` 鍵快速定位） |
+| **Windows 安裝包格式** | 僅發佈 `.msi`（`Dimsum-Braille-Transcribe_<version>_x64_Setup.msi`），統一安裝於 `Program Files` |
+| **macOS 安裝包格式** | 通用 `.dmg`（Apple Silicon `aarch64` + Intel `x86_64`） |
+| **GitHub Actions 所需 Secrets** | `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`（設定於 GitHub Repository Secrets，**切勿將任何真實 Token 寫入程式碼或文件**） |
+
+---
+
+## 2. 專案架構與完整檔案地圖
+
+本專案為 pnpm Monorepo，**網頁版（React + Vite）與桌面版（Tauri v2）共用同一套核心引擎與前端介面**：
+
+### 2.1 根目錄與文件
+- [`package.json`](../package.json)、[`pnpm-workspace.yaml`](../pnpm-workspace.yaml)、[`pnpm-lock.yaml`](../pnpm-lock.yaml)：管理整體 Monorepo 套件與建置／測試腳本。
+- [`tsconfig.base.json`](../tsconfig.base.json)、[`.gitignore`](../.gitignore)：TypeScript 基礎設定與版本控制忽略清單。
+- [`AGENTS.md`](../AGENTS.md)：AI Coding Agent 專用開發規範、禁忌用語清單與驗證指令。
+- [`docs/HANDOFF.md`](./HANDOFF.md)：本工程與 AI 交接文件。
+- [`docs/USER_GUIDE.md`](./USER_GUIDE.md)：使用者操作說明書（對應程式內按 `F1` 開啟的指南）。
+- [`README.md`](../README.md)、[`LICENSE`](../LICENSE)：專案首頁簡介與 MIT 開源授權條款。
+
+### 2.2 `packages/core/`（`@dimsum/core` — 純 TypeScript 轉譯與排版核心）
+- `src/braille/`
+  - [`encoding.ts`](../packages/core/src/braille/encoding.ts)：Unicode 六點點字（`U+2800–U+28FF`）與 NABCC ASCII 碼雙向轉換，以及點字編輯區合法字元過濾（`isValidBrailleInputChar` / `filterValidBrailleInput`）。
+- `src/cantonese/`
+  - [`dictionary.ts`](../packages/core/src/cantonese/dictionary.ts)：載入壓縮字庫 `dimsum_dict.tsv.gz`，提供詞條查找與個人／文件自訂詞庫合併查詢。
+  - [`syllables.ts`](../packages/core/src/cantonese/syllables.ts)：粵語聲母、韻母、聲調與零聲母第一／七聲單格字判斷。
+  - [`punctuation.ts`](../packages/core/src/cantonese/punctuation.ts)：中文全形標點、括號引號、常用符號及上下文前後空格規則（含雙向對照）。
+  - [`forward.ts`](../packages/core/src/cantonese/forward.ts)：粵語最長詞正向轉譯引擎、多音字候選與零聲母單格字尾隨空格輸出。
+  - [`reverse.ts`](../packages/core/src/cantonese/reverse.ts)：粵語點字反向轉譯回繁體中文。
+- `src/english/`
+  - [`liblouisEngine.ts`](../packages/core/src/english/liblouisEngine.ts)：封裝官方 `liblouis` WebAssembly 模組，支援 UEB G1/G2、US G1/G2、Comp6、Comp8 英文與電腦點字雙向轉譯。
+- `src/translator/`
+  - [`mixedTranslator.ts`](../packages/core/src/translator/mixedTranslator.ts)：中英數混排分段協調器，自動分流中文交粵語引擎、英數交 `liblouis`，並支援鎖定詞元與手動選取保護。
+- `src/document/`
+  - [`model.ts`](../packages/core/src/document/model.ts)：`.bxb` 文件資料模型（段落、詞元、鎖定狀態、縮排、對齊、分頁、文件自訂詞庫）。
+  - [`formatter.ts`](../packages/core/src/document/formatter.ts)：預設 `40×26` 點字版面斷行、縮排、對齊與分頁排版引擎（保證絕不將單一中文字拆斷到兩行）。
+- `src/codecs/`
+  - [`bxb.ts`](../packages/core/src/codecs/bxb.ts)：點心點譯專屬專案檔（`.bxb`）讀寫編解碼器。
+  - [`brt.ts`](../packages/core/src/codecs/brt.ts)：相容讀取 `.brt` 檔案（僅供匯入，儲存時一律轉存 `.bxb`）。
+  - [`brf.ts`](../packages/core/src/codecs/brf.ts)：格式化點字（`.brf`）與 Unicode 點字（`.brl`）編解碼器。
+  - [`docx.ts`](../packages/core/src/codecs/docx.ts)、[`rtf.ts`](../packages/core/src/codecs/rtf.ts)、[`txt.ts`](../packages/core/src/codecs/txt.ts)：匯入 `.docx`、`.rtf` 與多種編碼純文字 `.txt`，以及匯出純文字。
+- `src/updates/`
+  - [`manifest.ts`](../packages/core/src/updates/manifest.ts)：比對遠端 `tables-manifest.json` 版本號與 WebCrypto SHA-256 校驗碼驗證。
+- `assets/` 與 `tests/`
+  - [`assets/dimsum_dict.tsv.gz`](../packages/core/assets/dimsum_dict.tsv.gz)、[`assets/dimsum_dict_meta.json`](../packages/core/assets/dimsum_dict_meta.json)：由 `scripts/build_dict.py` 編譯輸出的壓縮粵語字庫與中繼資料。
+  - `assets/liblouis/`：`liblouis.wasm`、`liblouis.mjs`、`english-tables.json.gz` 與底層官方點字表。
+  - `tests/`：核心轉譯、排版與格式單元測試（Vitest）。
+
+### 2.3 `apps/web/`（`@dimsum/web` — 網頁 PWA 與桌面共用的 React 前端）
+- [`src/App.tsx`](../apps/web/src/App.tsx)：核心工作台狀態機、雙視窗編輯同步、CJK IME 組字保護（`isTextComposingRef`／`localTextDraft`）、點字區輸入過濾、全域快捷鍵、開檔／存檔與未儲存確認、桌面更新視窗與 PWA 自動靜默重載控制。
+- [`src/components/MenuBar.tsx`](../apps/web/src/components/MenuBar.tsx)：網頁版無障礙下拉選單列（桌面版則使用系統原生選單列）。
+- [`src/components/Dialogs.tsx`](../apps/web/src/components/Dialogs.tsx)：所有無障礙彈出視窗（手動翻譯、自訂詞庫、尋找／取代、跳至頁行欄、版面設定、列印預覽、字表與程式更新中心、啟動更新通知、未儲存變更提醒、使用者說明、關於與版權）。
+- [`src/hooks/usePerkinsInput.ts`](../apps/web/src/hooks/usePerkinsInput.ts)：Perkins 六鍵並擊輸入法（`F D S J K L + Space`）狀態機與測試。
+- [`src/services/engineService.ts`](../apps/web/src/services/engineService.ts)：管理字典與 `liblouis` 初始化、各格式檔案匯入（並同步 `.bxb` 標題），以及線上套用／還原字表更新。
+- [`src/services/platform.ts`](../apps/web/src/services/platform.ts)：跨平台適配層（封裝 Tauri `invoke`、瀏覽器 File System Access API 原位存檔與檔名追蹤、傳統下載後備機制與更新略過簽章存取）。
+- [`src/services/tableStore.ts`](../apps/web/src/services/tableStore.ts)：網頁版 IndexedDB 與桌面版獨立快取目錄的讀寫、遠端 manifest 檢查與安全還原機制。
+- [`vite.config.ts`](../apps/web/vite.config.ts)、[`cloudflare.config.ts`](../apps/web/cloudflare.config.ts)、[`public/_headers`](../apps/web/public/_headers)：Vite 與 PWA 設定（桌面建置時由環境變數停用 `sw.js`）、Cloudflare Workers 網域與靜態資源設定。
+
+### 2.4 `apps/desktop/`（`@dimsum/desktop` — Tauri v2 桌面外殼）
+- `src-tauri/src/`
+  - [`main.rs`](../apps/desktop/src-tauri/src/main.rs)：Windows／macOS 可執行檔進入點。
+  - [`lib.rs`](../apps/desktop/src-tauri/src/lib.rs)：Tauri 核心指令，含非同步無阻塞開啟／儲存對話框（`open_document_file`／`save_binary_file`）、自動補齊 `.bxb` 副檔名（`ensure_single_extension`）、未儲存視窗關閉攔截（`AppCloseState`）、雙擊關聯檔案載入（CLI 參數與 macOS `RunEvent::Opened`），以及選單更新標記命令。
+  - [`menu.rs`](../apps/desktop/src-tauri/src/menu.rs)：建置 Windows／macOS 原生選單列、Windows `WM_SYSCOMMAND SC_KEYMENU` 原生選單喚起，以及動態更新「（有新版本）」文字（`set_updates_menu_badge`）。
+  - [`printer.rs`](../apps/desktop/src-tauri/src/printer.rs)：列出系統打印機並透過 Windows Win32 `winspool.drv` 或 macOS CUPS `lp -o raw` 直接傳送 `.brf` 點字碼。
+  - [`storage.rs`](../apps/desktop/src-tauri/src/storage.rs)：桌面版更新字表本機快取原子寫入與還原出廠字表。
+  - [`updater.rs`](../apps/desktop/src-tauri/src/updater.rs)：向 GitHub Releases API 查詢最新桌面版版本並比對語意化版本。
+- `src-tauri/` 設定與安裝檔打包：
+  - [`tauri.conf.json`](../apps/desktop/src-tauri/tauri.conf.json)：共用桌面設定（程式名稱、版本、CSP 安全策略、視窗大小）。
+  - [`tauri.windows.conf.json`](../apps/desktop/src-tauri/tauri.windows.conf.json) 與 [`wix/file-assoc.wxs`](../apps/desktop/src-tauri/wix/file-assoc.wxs)：Windows `.msi` 專用 WiX 設定，註冊非廣告式（non-advertised）ASCII ProgID（`DimsumBrailleTranscribe.bxb`）將 `.bxb` 預設關聯至本程式，並將 `.brt`、`.brf`、`.brl` 加入右鍵「開啟檔案」清單。
+  - [`tauri.macos.conf.json`](../apps/desktop/src-tauri/tauri.macos.conf.json)：macOS `Info.plist` 專用檔案關聯清單。
+
+### 2.5 資料來源、建置腳本與 GitHub Actions
+- [`data/sources/dimsum_cb_spaces_sorted_fixed.dict.yaml`](../data/sources/dimsum_cb_spaces_sorted_fixed.dict.yaml)：點心粵語點字原始字庫（唯一的中文詞條編輯來源）。
+- [`data/sources/zh-hk-reference.ctb`](../data/sources/zh-hk-reference.ctb)：參考點字表，目前僅供 `build_dict.py` 補齊 30 個香港粵語繁體漢字之用。
+- [`scripts/build_dict.py`](../scripts/build_dict.py)：清理、驗證並壓縮粵語字庫成 `packages/core/assets/dimsum_dict.tsv.gz`。
+- [`scripts/build_liblouis_wasm.sh`](../scripts/build_liblouis_wasm.sh) & [`scripts/liblouis_wasm_bridge.c`](../scripts/liblouis_wasm_bridge.c)：從官方 C 原始碼編譯 `liblouis.wasm` 與 `english-tables.json.gz`。
+- [`scripts/build_manifest.py`](../scripts/build_manifest.py)：產生 SHA-256 驗證清單 `tables-manifest.json` 並複製執行檔資產到 `apps/web/public/`。
+- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：每次推播執行字庫與 manifest 驗證、TypeScript 檢查、Vitest 與三平台 Rust 測試。
+- [`.github/workflows/deploy-web.yml`](../.github/workflows/deploy-web.yml)：推播至 `main` 時自動重編字庫與 manifest、建置 PWA 並部署至 `transcribe.dimsumbrl.work`。
+- [`.github/workflows/release.yml`](../.github/workflows/release.yml)：建立 `v*` 標籤時，自動重編最新字庫與 manifest、編譯 Windows `.msi` 與 macOS `.dmg` 並統一重新命名安裝檔上傳至 GitHub Releases。
+- [`.github/workflows/check-liblouis-update.yml`](../.github/workflows/check-liblouis-update.yml)：每月 1 日自動檢查上游 `liblouis` 是否有新版，若有則自動建立提醒 Issue。
+
+---
+
+## 3. 粵語字庫、單格字空格與標點規則
+
+1. **詞庫來源與編譯管道**：
+   - `build_dict.py` 會從 `dimsum_cb_spaces_sorted_fixed.dict.yaml` 過濾掉 Rime `#` 快捷選字碼、PUA 造字區字元、重複詞條，並從 `zh-hk-reference.ctb` 補入 30 個點心字庫缺少單字條目的香港粵語漢字（嚴格排除簡體字）。
+   - 字庫壓縮檔內儲存的是不含尾隨空格的裸音節；「零聲母第一／七聲單格字」（如 `安 ⠝`、`屋 ⠟`、`伊 ⠊`、`於 ⠹`）的尾隨空格（`⠀`），是在 [`forward.ts`](../packages/core/src/cantonese/forward.ts) 輸出階段動態補上，同時確保排版器 [`formatter.ts`](../packages/core/src/document/formatter.ts) 在 40 格斷行時不會將任何一個中文字拆成兩半。
+2. **標點符號控制位置**：
+   - **中文全形標點與常見符號**目前集中定義在 [`packages/core/src/cantonese/punctuation.ts`](../packages/core/src/cantonese/punctuation.ts)（並非由 `zh-hk-reference.ctb` 即時讀取），結合了點心字庫既有標點碼、`dimsum.brt` 空格規則與部分符號參考對照。
+   - **英文／電腦點字標點**則由 `liblouis` 官方點字表處理。
+
+---
+
+## 4. 日常維運標準流程（SOP）
+
+### SOP 1：更新點心粵語點字字庫（免重裝桌面程式）
+1. 編輯 [`data/sources/dimsum_cb_spaces_sorted_fixed.dict.yaml`](../data/sources/dimsum_cb_spaces_sorted_fixed.dict.yaml) 新增或修正詞條。
+2. **務必調高檔案第 5 行的 `version:` 版本號**（例如 `"7.0"` → `"7.1"`），否則前端與桌面端的 [`compareVersions`](../packages/core/src/updates/manifest.ts#L59-L69) 不會判定為新版本。
+3. 提交並推送到 `main` 分支：
+   - [`deploy-web.yml`](../.github/workflows/deploy-web.yml) 會自動執行 `build_dict.py --verify` 與 `build_manifest.py`，約 1 分鐘內部署更新版字庫至 `transcribe.dimsumbrl.work`。
+   - 網頁版使用者下次打開會自動靜默更新字庫；已安裝的桌面版使用者下次連網開啟時會收到更新通知並可一鍵更新。
+   - 之後每次建立新版桌面標籤（`v*`）時，[`release.yml`](../.github/workflows/release.yml) 也會自動從 `.dict.yaml` 重新編譯最新字庫包進安裝檔，確保新安裝檔出廠即是最新字庫。
+
+### SOP 2：更新官方 liblouis 英文點字表
+1. 當 [`check-liblouis-update.yml`](../.github/workflows/check-liblouis-update.yml) 自動開出新版通知 Issue 時，於本機（需已安裝 Emscripten / `emcc`）執行：
+   ```bash
+   LIBLOUIS_VERSION=<新版號> pnpm build:liblouis
+   pnpm build:manifest
+   pnpm test && pnpm build
+   ```
+2. 提交更新後的 `packages/core/assets/liblouis/`、`apps/web/public/` 與 `tables-manifest.json` 並推上 `main`。
+
+### SOP 3：發布新版主程式（Web PWA + Windows `.msi` + macOS `.dmg`）
+1. 同步更新以下 **6 個檔案**的版本號：
+   - `package.json`
+   - `apps/web/package.json`
+   - `apps/desktop/package.json`
+   - `apps/desktop/src-tauri/tauri.conf.json`
+   - `apps/desktop/src-tauri/Cargo.toml`
+   - `apps/web/src/services/platform.ts`（`APP_VERSION` 常數）
+2. 於本機執行完整驗證：
+   ```bash
+   PYTHONUTF8=1 python3 scripts/build_dict.py --verify
+   PYTHONUTF8=1 python3 scripts/build_manifest.py
+   pnpm typecheck
+   pnpm test
+   TAURI_ENV_PLATFORM=windows pnpm build && test ! -f apps/web/dist/sw.js
+   pnpm build && test -f apps/web/dist/sw.js
+   cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+   ```
+3. 提交並推上 `main`，接著建立並推送版本標籤：
+   ```bash
+   git tag -a vX.Y.Z -m "vX.Y.Z"
+   git push origin vX.Y.Z
+   ```
+4. 等待 GitHub Actions 的 `Deploy Web PWA`、`CI` 與 `Release Desktop Installers` 全數完成後，確認 Release 頁面顯示：
+   - `Dimsum-Braille-Transcribe_<version>_x64_Setup.msi`
+   - `Dimsum-Braille-Transcribe_<version>_universal.dmg`
+
+---
+
+## 5. 關鍵技術細節與曾遇過的坑（Known Gotchas）
+
+1. **WebView2 / WKWebView CSP 限制 `liblouis.wasm`**：
+   - `tauri.conf.json` 的 `script-src` **必須包含 `'unsafe-eval'`**，否則瀏覽器核心在載入 `liblouis.wasm` 時會觸發 `CompileError`。
+2. **Windows 安裝檔必須只發佈 `.msi` 且檔名不含 `zh-TW`**：
+   - NSIS `.exe` 安裝於 `AppData\Local` 曾有路徑與 CSP 差異問題，統一只出 `.msi` 安裝於 `Program Files`。
+   - WiX 僅支援 `"language": "zh-TW"`（CP950 編碼，不支援 `zh-HK`），因此設定檔內部保留 `"zh-TW"` 供 WiX 編譯繁體中文 UI，再由 `release.yml` 自動將資產重新命名為 `Dimsum-Braille-Transcribe_<version>_x64_Setup.msi`。
+   - `wix/file-assoc.wxs` 所有中文內容亦必須能被 CP950 編碼，修改後務必用 Python 檢查 `.encode('cp950')`。
+3. **Windows `.bxb` 檔案關聯不可使用 Tauri 預設 `fileAssociations`**：
+   - Tauri 預設 WiX 模板會產生含中文與空白的舊式 `Advertise="yes"` ProgID，在 Windows 10/11 無法正確關聯。故改為 Windows 使用 `wix/file-assoc.wxs`（`tauri.windows.conf.json`），macOS 獨立使用 `tauri.macos.conf.json`。
+4. **Windows 開啟／儲存對話框與 NVDA 靜音問題**：
+   - `tauri-plugin-dialog` 若從同步 Tauri 指令（執行於 Win32 主執行緒）呼叫 `blocking_pick_file`，會鎖死 UI 訊息迴圈導致 NVDA 超時無聲。`open_document_file` 與 `save_binary_file` 必須保持 `async fn` + `.set_parent(&win)` + callback + `spawn_blocking`。
+5. **雙平台 GitHub Actions Runner 相容性**：
+   - `macos-latest` 預設使用 bash 3.2，不支援 bash 4 的 `mapfile`，因此 `release.yml` 必須維持 POSIX `while IFS='|' read` 寫法。
+   - `windows-latest` 上的 Python 執行指令為 `python`（非 `python3`），且須設定 `PYTHONUTF8: '1'`，避免印出繁體中文 JSON 時發生 CP950／CP1252 `UnicodeEncodeError`。
+6. **網頁版與桌面版的存檔路徑追蹤**：
+   - 網頁版在 Chrome／Edge 優先透過 **File System Access API**（`showSaveFilePicker`／`showOpenFilePicker`）取得可寫入的 `FileSystemFileHandle` 並即時顯示實際檔名、支援 `Ctrl+S` 原位覆寫；Firefox／Safari 自動退回標準下載。
+7. **無障礙更新設計（避免瀏覽模式頁首橫幅）**：
+   - 讀屏使用者進入程式後即在焦點模式編輯區操作，因此不應依賴頁首橫幅。桌面版採「未開始輸入時彈出 `StartupUpdateModal` + 原生選單 `（有新版本）` 標記 + `Ctrl+Shift+U`／`Alt+H`」；網頁版則於未輸入狀態下背景自動套用新版 PWA 與字庫。
+
+---
+
+## 6. 版本演進簡史
+
+- **v0.1.0 – v0.1.2**：建立 Monorepo 核心引擎、374k→清理後 235k 詞粵語字庫、官方 `liblouis v3.40.0` WASM、Perkins 六鍵輸入、40×26 排版器、RAW 列印、`.bxb`／`.brt`／`.brf`／`.docx`／`.rtf` 支援與無障礙說明手冊。
+- **v0.1.3**：修復 `#text-editor` 中文輸入法組字中斷問題、保持 `mixedTranslator` 空白原貌與 Alt+Shift 保護。
+- **v0.1.4**：加入 `#braille-editor` 非點字字元輸入阻擋與 Perkins 模式防誤觸過濾。
+- **v0.1.5 – v0.1.6**：品牌定名為 **Dimsum Braille Transcribe - 點心點譯工具**、網站遷至 `transcribe.dimsumbrl.work` 並設 `translate.dimsumbrl.work` 永久 301 導向、Windows 統一 `.msi` 安裝檔並去掉 `zh-TW` 檔名、桌面啟動同時檢查主程式與字庫更新。
+- **v0.1.7**：新增未儲存變更確認視窗（新建與開啟 `.bxb` 關閉均保護）、修正 Windows `.bxb` 自動檔案關聯與 macOS Finder 雙擊開啟、修正存檔／開檔後真實檔名更新與讀屏報讀、修正 Win32 開啟／儲存對話框導致 NVDA 無聲問題。
+- **v0.1.8**：網頁版導入 File System Access API 解決另存後停留在未命名狀態與重複提示的問題；桌面版補齊小數點檔名自動加 `.bxb` 保護。
+- **v0.1.9**：實作讀屏優先更新體驗（桌面版智慧啟動更新對話框、`Alt+H` 檢查更新選單與 `Ctrl+Shift+U` 快捷鍵、原生選單動態標記、移除頁首橫幅、網頁版空閒時靜默套用新版 PWA）。

@@ -5,6 +5,12 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      artifact_label:
+        description: 'Optional artifact label for manual beta builds'
+        required: false
+        default: 'beta'
+        type: string
 
 permissions:
   contents: write
@@ -53,7 +59,30 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Determine release metadata
+        id: release_meta
+        shell: bash
+        env:
+          GITHUB_REF_STR: ${{ github.ref }}
+          GITHUB_REF_NAME_STR: ${{ github.ref_name }}
+          INPUT_LABEL: ${{ inputs.artifact_label }}
+        run: |
+          if [[ "$GITHUB_REF_STR" == refs/tags/v* ]]; then
+            echo "is_tag=true" >> "$GITHUB_OUTPUT"
+            if [[ "$GITHUB_REF_NAME_STR" == *-* ]]; then
+              echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "is_tag=false" >> "$GITHUB_OUTPUT"
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+          CLEAN_LABEL="$(printf '%s' "${INPUT_LABEL:-beta}" | tr -cd 'A-Za-z0-9._-')"
+          echo "artifact_label=${CLEAN_LABEL:-beta}" >> "$GITHUB_OUTPUT"
+
       - name: Build Tauri v2 Desktop Installer & Upload Release
+        if: steps.release_meta.outputs.is_tag == 'true'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -73,11 +102,46 @@ jobs:
 
             > 程式內按 `F1` 或由「說明(H)」選單即可隨時離線查閱完整使用者說明文件與關於／版權資訊；桌面版主程式、點心粵語字庫與官方 liblouis 英文點字表皆可於「字表與程式更新中心」獨立選擇更新。
           releaseDraft: false
-          prerelease: false
+          prerelease: ${{ steps.release_meta.outputs.is_prerelease == 'true' }}
           args: ${{ matrix.args }}
 
+      - name: Build Tauri v2 Desktop Installer (Manual Beta Artifact)
+        if: steps.release_meta.outputs.is_tag != 'true'
+        run: pnpm --filter @dimsum/desktop exec tauri build ${{ matrix.args }}
+
+      - name: Stage & Normalize Beta Artifact Filenames
+        if: steps.release_meta.outputs.is_tag != 'true'
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+          MATRIX_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          VERSION="$(python -c "import json; print(json.load(open('apps/desktop/src-tauri/tauri.conf.json', encoding='utf-8'))['version'])" | tr -d '\r')"
+          mkdir -p beta-artifacts
+          if [[ "$MATRIX_PLATFORM" == "windows-latest" ]]; then
+            while IFS= read -r f; do
+              [ -n "$f" ] && cp "$f" "beta-artifacts/Dimsum-Braille-Transcribe_${VERSION}_x64_Setup.msi"
+            done < <(find apps/desktop/src-tauri/target -type f -path '*/bundle/msi/*.msi' 2>/dev/null || true)
+          elif [[ "$MATRIX_PLATFORM" == "macos-latest" ]]; then
+            while IFS= read -r f; do
+              [ -n "$f" ] && cp "$f" "beta-artifacts/Dimsum-Braille-Transcribe_${VERSION}_universal.dmg"
+            done < <(find apps/desktop/src-tauri/target -type f -path '*/bundle/dmg/*.dmg' 2>/dev/null || true)
+            while IFS= read -r f; do
+              [ -n "$f" ] && cp "$f" "beta-artifacts/Dimsum-Braille-Transcribe_${VERSION}_universal.app.tar.gz"
+            done < <(find apps/desktop/src-tauri/target -type f -path '*/bundle/macos/*.app.tar.gz' 2>/dev/null || true)
+          fi
+
+      - name: Upload Beta Build Artifact
+        if: steps.release_meta.outputs.is_tag != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dimsum-braille-transcribe-${{ steps.release_meta.outputs.artifact_label }}-${{ matrix.platform }}
+          if-no-files-found: error
+          path: beta-artifacts/*
+
       - name: Normalize Release Asset Filenames
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.release_meta.outputs.is_tag == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

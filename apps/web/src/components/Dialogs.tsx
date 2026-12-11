@@ -1134,7 +1134,9 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
         [`${alt}+3`, '電腦點字模式 (6 點)'],
         [mac ? 'Cmd+Shift+3' : 'Ctrl+Alt+3', '電腦點字模式 (8 點)'],
         [`${alt}+0`, '切換半形 / 全形英數轉換'],
+        [`${alt}+5`, '開關數學試卷（算式優先）模式（支援 UEB 數學點字及貼上算式）'],
         [`${alt}+6`, '開關 Perkins 六鍵並擊輸入（F=1 D=2 S=3 J=4 K=5 L=6 Space=空格）'],
+        [`${mod}+Shift+M`, '開啟 UEB 數學符號與公式插入面板'],
         ...(!mac ? [['Alt / F10 / Alt+F', '開啟系統原生功能表列（檔案／編輯／翻譯／格式／工具與檢視／說明）'] as [string, string]] : []),
       ],
     },
@@ -1167,7 +1169,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
       title: '讀屏語音狀態報讀（NVDA / JAWS / VoiceOver）',
       rows: [
         [`${alt}+Shift+P`, '語音報讀目前頁碼與總頁數'],
-        [`${alt}+Shift+B`, '語音報讀目前點字模式與六鍵狀態'],
+        [`${alt}+Shift+B`, '語音報讀目前點字模式、數學試卷模式與六鍵狀態'],
         [`${alt}+Shift+W`, '語音報讀目前焦點編輯區與檔名'],
         [`${alt}+Shift+R`, '語音報讀目前段落、行與格數'],
       ],
@@ -1190,29 +1192,37 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
       ],
     },
     {
-      title: '3. 逐詞校對、鎖定與自訂詞庫',
+      title: '3. 統一英文數學點字（UEB Math）與試卷匯入',
+      items: [
+        '內建 DAISY MathCAT UEB 數學點字引擎（支援離線運作）。無需切換獨立純數學模式：在廣東話或英文模式下，匯入 Word (.docx) 內置方程式 (OMML)、MathType／Equation 3.0 物件、Word 上下標、Symbol 字體符號，或輸入專屬數學符號（如 ×、÷、±、≠、≤、≥、∠、△、⊥、≅、°、²、√(x)、\\frac{分子}{分母}）均會自動轉譯為 UEB 數學點字，並於中文前後自動補齊空格。',
+        `按 ${alt}+5（或點擊工具列「數學試卷」按鈕）可開關「數學試卷（算式優先）」模式：開啟後直接貼上或輸入純鍵盤算式（例如 -2x^2 - 5x + k、7/12、log_9(x)）亦會優先按 UEB 數學規則轉譯，匯入含方程式的 .docx 時亦會自動開啟；關閉時則將 2025-2026、男/女、3/5 等一般文書內容維持正常文字點字。`,
+        `按 ${mod}+Shift+M 可開啟「數學符號與公式插入面板」，無障礙鍵盤操作即可分類插入常用算術、分式、次方根號、幾何與希臘字母，無須死記輸入語法。`,
+      ],
+    },
+    {
+      title: '4. 逐詞校對、鎖定與自訂詞庫',
       items: [
         '畫面下方的「逐詞對照列」會列出目前段落每個詞語的對應點字。選取任意詞元後按 Shift+F11 可手動修改點字或挑選同音候選字；按 F12 可鎖定該詞元，防止重新翻譯時被覆蓋。',
         `按 ${mod}+F11 可開啟「自訂詞庫」，分為「個人永久詞庫」（本機所有文件通用，永不被字表更新覆蓋）與「本文件詞庫」（隨 .bxb 專案檔一同儲存及分享）。`,
       ],
     },
     {
-      title: '4. Perkins 六鍵點字輸入模式',
+      title: '5. Perkins 六鍵點字輸入模式',
       items: [
         `按 ${alt}+6（或按工具列「Perkins 六鍵」按鈕）即可於一般電腦鍵盤使用六鍵並擊打點字：左手 F=1、D=2、S=3；右手 J=4、K=5、L=6；Space（空白鍵）= 輸入空格。`,
         '請先按 F6 將焦點移至「點字編輯區」，同時按下所需點位再放開即可輸入一格點字，同時即時反譯成中文或英文。',
       ],
     },
     {
-      title: '5. 專案檔 .bxb 與多格式檔案匯入匯出',
+      title: '6. 專案檔 .bxb 與多格式檔案匯入匯出',
       items: [
-        '支援開啟 .bxb（本工具專案檔）、.brt 點字檔、Word (.docx)、.rtf、格式化點字 (.brf)、Unicode 點字 (.brl) 及純文字 (.txt，自動偵測 UTF-8 / UTF-16 / Big5-HKSCS)。',
+        '支援開啟 .bxb（本工具專案檔）、.brt 點字檔、Word (.docx，含 Word 方程式及 MathType 數學物件)、.rtf、格式化點字 (.brf)、Unicode 點字 (.brl) 及純文字 (.txt，自動偵測 UTF-8 / UTF-16 / Big5-HKSCS)。',
         '為保護原有檔案，開啟 .brt 等其他格式檔案後，按儲存一律會另存為 .bxb 專案檔，不會覆蓋或損壞原有檔案。',
         '透過「檔案(F)」選單亦可隨時匯出格式化點字 (.brf)、Unicode 點字 (.brl) 或明眼純文字 (.txt)。',
       ],
     },
     {
-      title: '6. 點字排版、預覽與點字列印',
+      title: '7. 點字排版、預覽與點字列印',
       items: [
         `於「格式(O) → 點字頁面與排版設定…」可設定每行格數（預設 40 格）、每頁行數（預設 26 行）、首行縮排、段點縮排與頁首頁碼（$page）。`,
         desktop
@@ -1221,16 +1231,16 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
       ],
     },
     {
-      title: '7. 字表與程式更新說明',
+      title: '8. 字表與程式更新說明',
       items: [
         '網頁版（transcribe.dimsumbrl.work）每次開啟會自動於背景檢查並經 SHA-256 校驗後安全更新粵語字庫與官方英文點字表。',
         'Windows / macOS 桌面版絕不會強制覆蓋字表或主程式：您可隨時於「工具與檢視(V) → 字表與程式更新中心…」分別選擇是否更新粵語字庫、官方 liblouis 英文點字表或主程式版本，亦可一鍵還原至內建字表。',
       ],
     },
     {
-      title: '8. 螢幕閱讀器（NVDA / JAWS / VoiceOver）貼士',
+      title: '9. 螢幕閱讀器（NVDA / JAWS / VoiceOver）貼士',
       items: [
-        `可使用 ${alt}+Shift+P / B / W / R 隨時語音報讀目前頁碼、點字模式、焦點編輯區與游標格數。`,
+        `可使用 ${alt}+Shift+P / B / W / R 隨時語音報讀目前頁碼、點字模式、數學試卷模式、焦點編輯區與游標格數。`,
         '低視力使用者可於「工具與檢視(V)」切換「淺色紙感」、「深色護眼」或「黃黑超高對比」主題，並可自由放大或縮小介面字體。',
       ],
     },
@@ -1339,6 +1349,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
 interface AboutModalProps {
   versions: InstalledTableVersions | null;
   liblouisWasmVersion: string;
+  mathCatVersion?: string;
   dictEntryCount: number;
   onOpenGuide: () => void;
   onClose: () => void;
@@ -1347,6 +1358,7 @@ interface AboutModalProps {
 export function AboutModal({
   versions,
   liblouisWasmVersion,
+  mathCatVersion,
   dictEntryCount,
   onOpenGuide,
   onClose,
@@ -1394,6 +1406,9 @@ export function AboutModal({
             <li>
               官方 liblouis 英文／電腦點字引擎：v{liblouisWasmVersion || versions?.englishVersion || '載入中'}（UEB 1/2 級、US 1/2 級、Comp6、Comp8）
             </li>
+            <li>
+              DAISY MathCAT 統一英文數學點字引擎（UEB Math）：v{mathCatVersion || '載入中'}（支援 Word OMML 與 MathType 公式轉譯）
+            </li>
             <li>專案檔格式：點心點譯專案檔（<code>.bxb</code>，亦支援匯入 <code>.brt</code> 點字檔）</li>
           </ul>
         </div>
@@ -1432,7 +1447,8 @@ export function AboutModal({
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
             本應用程式原始碼以 <strong>MIT License</strong> 免費開源；內嵌之英文與電腦點字轉譯引擎{' '}
             <strong>liblouis</strong>（以獨立 WebAssembly 模組與官方點字表載入）依據{' '}
-            <strong>GNU Lesser General Public License v2.1 or later（LGPL-2.1+）</strong> 授權。感謝香港視障社群及歷代粵語點字工具推動者的貢獻。
+            <strong>GNU Lesser General Public License v2.1 or later（LGPL-2.1+）</strong> 授權；UEB 數學點字轉譯引擎{' '}
+            <strong>DAISY MathCAT</strong>（獨立 WebAssembly 模組）依據 <strong>MIT License</strong> 授權。感謝香港視障社群及歷代粵語點字工具推動者的貢獻。
           </p>
         </div>
       </div>
@@ -1573,3 +1589,166 @@ export function StartupUpdateModal({
     </AccessibleModal>
   );
 }
+
+/* ==================== 12. UEB Math Symbol & Formula Inserter (Ctrl+Shift+M) ==================== */
+
+type MathCategoryId = 'basic' | 'frac' | 'geom' | 'func';
+
+interface MathSymbolItem {
+  snippet: string;
+  label: string;
+  selectPlaceholder?: string;
+}
+
+const MATH_SYMBOL_CATEGORIES: Array<{
+  id: MathCategoryId;
+  title: string;
+  items: MathSymbolItem[];
+}> = [
+  {
+    id: 'basic',
+    title: '四則與比較',
+    items: [
+      { snippet: '+', label: '加號 +' },
+      { snippet: '−', label: '減號／負號 −' },
+      { snippet: '×', label: '乘號 ×' },
+      { snippet: '÷', label: '除號 ÷' },
+      { snippet: '±', label: '正負號 ±' },
+      { snippet: '=', label: '等號 =' },
+      { snippet: '≠', label: '不等於 ≠' },
+      { snippet: '<', label: '小於 <' },
+      { snippet: '>', label: '大於 >' },
+      { snippet: '≤', label: '小於或等於 ≤' },
+      { snippet: '≥', label: '大於或等於 ≥' },
+      { snippet: '≈', label: '約等於 ≈' },
+      { snippet: '≡', label: '恆等於 ≡' },
+      { snippet: '∝', label: '正比於 ∝' },
+    ],
+  },
+  {
+    id: 'frac',
+    title: '分數、次方與根號',
+    items: [
+      { snippet: '\\frac{分子}{分母}', label: '繁分數模板 \\frac{分子}{分母}', selectPlaceholder: '分子' },
+      { snippet: 'a/b', label: '簡單分數 a/b', selectPlaceholder: 'a' },
+      { snippet: '^2', label: '平方 ^2' },
+      { snippet: '^3', label: '立方 ^3' },
+      { snippet: '^{n}', label: '任意次方 ^{n}', selectPlaceholder: 'n' },
+      { snippet: '^{-1}', label: '負一次方 ^{-1}' },
+      { snippet: '_1', label: '下標 _1' },
+      { snippet: '_{n}', label: '任意下標 _{n}', selectPlaceholder: 'n' },
+      { snippet: '√(x)', label: '平方根 √(x)', selectPlaceholder: 'x' },
+      { snippet: '\\sqrt[3]{x}', label: '立方根／N次方根', selectPlaceholder: 'x' },
+      { snippet: '|x|', label: '絕對值 |x|', selectPlaceholder: 'x' },
+    ],
+  },
+  {
+    id: 'geom',
+    title: '幾何與希臘字母',
+    items: [
+      { snippet: '∠', label: '角記號 ∠' },
+      { snippet: '△', label: '三角形 △' },
+      { snippet: '⊥', label: '垂直於 ⊥' },
+      { snippet: '∥', label: '平行於 ∥' },
+      { snippet: '≅', label: '全等於 ≅' },
+      { snippet: '∼', label: '相似於 ∼' },
+      { snippet: '°', label: '度數符號 °' },
+      { snippet: 'π', label: '圓周率 π' },
+      { snippet: 'α', label: '希臘字母 Alpha α' },
+      { snippet: 'β', label: '希臘字母 Beta β' },
+      { snippet: 'γ', label: '希臘字母 Gamma γ' },
+      { snippet: 'θ', label: '希臘字母 Theta θ' },
+      { snippet: 'λ', label: '希臘字母 Lambda λ' },
+      { snippet: 'μ', label: '希臘字母 Mu μ' },
+      { snippet: 'σ', label: '希臘字母 Sigma σ' },
+      { snippet: 'φ', label: '希臘字母 Phi φ' },
+      { snippet: 'ω', label: '希臘字母 Omega ω' },
+      { snippet: 'Γ', label: '大寫希臘字母 Gamma Γ' },
+      { snippet: 'Δ', label: '大寫希臘字母 Delta Δ' },
+      { snippet: 'Σ', label: '大寫希臘字母 Sigma Σ' },
+      { snippet: 'Ω', label: '大寫希臘字母 Omega Ω' },
+    ],
+  },
+  {
+    id: 'func',
+    title: '函數與集合',
+    items: [
+      { snippet: 'sin ', label: '正弦函數 sin' },
+      { snippet: 'cos ', label: '餘弦函數 cos' },
+      { snippet: 'tan ', label: '正切函數 tan' },
+      { snippet: 'log_{10}(x)', label: '對數函數 log_{10}(x)', selectPlaceholder: 'x' },
+      { snippet: 'ln(x)', label: '自然對數 ln(x)', selectPlaceholder: 'x' },
+      { snippet: 'f(x)', label: '函數 f(x)', selectPlaceholder: 'x' },
+      { snippet: '∴', label: '所以 ∴' },
+      { snippet: '∵', label: '因為 ∵' },
+      { snippet: '∞', label: '無窮大 ∞' },
+      { snippet: '∈', label: '屬於 ∈' },
+      { snippet: '∉', label: '不屬於 ∉' },
+      { snippet: '⊂', label: '真子集 ⊂' },
+      { snippet: '⊆', label: '子集 ⊆' },
+      { snippet: '∪', label: '聯集／並集 ∪' },
+      { snippet: '∩', label: '交集 ∩' },
+      { snippet: '∅', label: '空集 ∅' },
+      { snippet: '⇒', label: '推出 ⇒' },
+      { snippet: '⇔', label: '若且唯若 ⇔' },
+    ],
+  },
+];
+
+interface MathSymbolModalProps {
+  onInsert: (snippet: string, label: string, selectPlaceholder?: string) => void;
+  onClose: () => void;
+}
+
+export function MathSymbolModal({ onInsert, onClose }: MathSymbolModalProps) {
+  const mac = isMacPlatform();
+  const [tab, setTab] = useState<MathCategoryId>('basic');
+  const activeGroup = MATH_SYMBOL_CATEGORIES.find((c) => c.id === tab) ?? MATH_SYMBOL_CATEGORIES[0]!;
+
+  return (
+    <AccessibleModal
+      title={`插入 UEB 數學符號與公式（${mac ? 'Cmd+Shift+M' : 'Ctrl+Shift+M'}）`}
+      onClose={onClose}
+      footer={
+        <button type="button" className="btn" onClick={onClose}>
+          關閉
+        </button>
+      }
+    >
+      <div className="tab-row" role="tablist" aria-label="數學符號分類">
+        {MATH_SYMBOL_CATEGORIES.map((cat) => (
+          <button
+            key={cat.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === cat.id}
+            className={`btn ${tab === cat.id ? 'btn-primary' : ''}`}
+            onClick={() => setTab(cat.id)}
+          >
+            {cat.title}
+          </button>
+        ))}
+      </div>
+
+      <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+        點擊或按 Enter 即會插入至文字編輯區游標位置，並自動以 UEB 統一英文數學點字規則轉譯。
+      </p>
+
+      <div className="math-symbol-grid" role="tabpanel" aria-label={activeGroup.title}>
+        {activeGroup.items.map((item) => (
+          <button
+            key={item.snippet}
+            type="button"
+            className="math-symbol-btn"
+            aria-label={`插入${item.label}`}
+            onClick={() => onInsert(item.snippet, item.label, item.selectPlaceholder)}
+          >
+            <span className="math-symbol-glyph">{item.snippet.trim()}</span>
+            <span className="math-symbol-name">{item.label}</span>
+          </button>
+        ))}
+      </div>
+    </AccessibleModal>
+  );
+}
+

@@ -12,6 +12,7 @@ Thumbs.db
 # Rust / Tauri build artifacts
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
+scripts/mathcat-wasm/target/
 
 # Temporary build cache for liblouis source compilation
 .cache/

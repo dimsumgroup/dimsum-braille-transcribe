@@ -25,3 +25,7 @@ Third-party notices:
 - liblouis (compiled separately as a standalone WebAssembly module and data tables)
   is licensed under the GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later).
   See https://github.com/liblouis/liblouis for full source and license text.
+- MathCAT (Math Capable Assistive Technology, v0.7.8, compiled as a standalone
+  WebAssembly module for UEB Mathematics Braille) is licensed under the MIT License
+  (Copyright © 2021-2025 Neil Soiffer / DAISY Consortium).
+  See https://github.com/NSoiffer/MathCAT for full source and license text.

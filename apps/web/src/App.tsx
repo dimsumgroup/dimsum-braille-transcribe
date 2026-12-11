@@ -21,6 +21,7 @@ import {
   filterValidBrailleInput,
   formatDocument,
   nextId,
+  ommlXmlToMath,
   unicodeBrailleToAscii,
   type BrailleMode,
   type BxbDocument,
@@ -39,6 +40,7 @@ import {
   HelpModal,
   LayoutModal,
   ManualTranslateModal,
+  MathSymbolModal,
   PrintPreviewModal,
   StartupUpdateModal,
   UnsavedChangesModal,
@@ -83,6 +85,7 @@ type ActiveDialog =
   | null
   | 'manual'
   | 'customDict'
+  | 'mathSymbols'
   | 'find'
   | 'replace'
   | 'goto'
@@ -94,6 +97,47 @@ type ActiveDialog =
   | 'shortcuts'
   | 'about'
   | 'unsaved';
+
+function extractClipboardMathTextFromHtml(html: string): string | null {
+  if (!html || !/<m:oMath\b/i.test(html)) return null;
+  let s = html;
+  // Remove Word non-equation VML fallback comments
+  s = s.replace(/<!--\[if !msEquation\]>[\s\S]*?<!\[endif\]-->/gi, '');
+  // Extract OMML inside Word conditional blocks into readable linear 做法 C math text
+  s = s.replace(
+    /<!--\[if gte msEquation[^\]]*\]>([\s\S]*?)<!\[endif\]-->/gi,
+    (_, inner: string) => {
+      const m = /<m:oMathPara\b[\s\S]*?<\/m:oMathPara>|<m:oMath\b[\s\S]*?<\/m:oMath>/i.exec(inner);
+      if (!m) return '';
+      const conv = ommlXmlToMath(m[0]);
+      return conv.displayText ? ` ${conv.displayText} ` : '';
+    },
+  );
+  // Also handle unwrapped <m:oMath> blocks
+  s = s.replace(/<m:oMathPara\b[\s\S]*?<\/m:oMathPara>|<m:oMath\b[\s\S]*?<\/m:oMath>/gi, (mXml) => {
+    const conv = ommlXmlToMath(mXml);
+    return conv.displayText ? ` ${conv.displayText} ` : '';
+  });
+  s = s.replace(/<style\b[\s\S]*?<\/style>/gi, '');
+  s = s.replace(/<head\b[\s\S]*?<\/head>/gi, '');
+  s = s.replace(/<script\b[\s\S]*?<\/script>/gi, '');
+  s = s.replace(/<br\s*\/?>/gi, '\n');
+  s = s.replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n');
+  s = s.replace(/<[^>]+>/g, '');
+  s = s
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+  const lines = s
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[ \t]{2,}/g, ' ').trim())
+    .filter((line, idx, arr) => line.length > 0 || (idx > 0 && arr[idx - 1] !== ''));
+  const result = lines.join('\n').trim();
+  return result || null;
+}
 
 function getLineAndCol(value: string, offset: number): { paraIdx: number; colOffset: number } {
   const safe = Math.max(0, Math.min(offset, value.length));
@@ -138,6 +182,7 @@ export function App() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [versions, setVersions] = useState<InstalledTableVersions | null>(null);
   const [liblouisWasmVersion, setLiblouisWasmVersion] = useState('');
+  const [mathCatVersion, setMathCatVersion] = useState('');
   const [dictEntryCount, setDictEntryCount] = useState(0);
 
   // Document state + Undo/Redo history
@@ -154,6 +199,7 @@ export function App() {
   const [englishSubMode, setEnglishSubMode] = useState<EnglishBrailleMode>('ueb-g2');
   const [fullWidthToHalfWidth, setFullWidthToHalfWidth] = useState(true);
   const [perkinsEnabled, setPerkinsEnabled] = useState(false);
+  const [mathExamMode, setMathExamMode] = useState(false);
   const [brailleAsciiView, setBrailleAsciiView] = useState(false);
   const [splitLayout, setSplitLayout] = useState<'stack' | 'side'>('stack');
   const [theme, setTheme] = useState<ThemeMode>('light');
@@ -272,6 +318,7 @@ export function App() {
         if (cancelled) return;
         setVersions(res.versions);
         setLiblouisWasmVersion(res.liblouisWasmVersion);
+        setMathCatVersion(res.mathCatVersion);
         setDictEntryCount(res.dictEntryCount);
         setUserCustomDict(engineService.loadUserCustomDict());
         setEngineReady(true);
@@ -279,8 +326,9 @@ export function App() {
         if (res.autoUpdatedTables.length > 0) {
           announce(`點心點譯工具已就緒，並已自動更新字表：${res.autoUpdatedTables.join('、')}`);
         } else {
+          const mathNote = res.mathCatVersion ? `、MathCAT UEB 數學點字 v${res.mathCatVersion}` : '';
           announce(
-            `點心點譯工具已就緒，粵語字庫 ${res.dictEntryCount.toLocaleString()} 詞，官方 liblouis v${res.liblouisWasmVersion} 已載入。`,
+            `點心點譯工具已就緒，粵語字庫 ${res.dictEntryCount.toLocaleString()} 詞，官方 liblouis v${res.liblouisWasmVersion}${mathNote} 已載入。`,
           );
         }
 
@@ -438,6 +486,7 @@ export function App() {
             mode: brailleMode,
             englishSubMode,
             fullWidthToHalfWidth,
+            mathExamMode,
           });
           return {
             id: existing?.id ?? nextId('p'),
@@ -452,7 +501,7 @@ export function App() {
         return { ...prev, paragraphs: nextParas };
       });
     },
-    [engineReady, brailleMode, englishSubMode, fullWidthToHalfWidth, commitDocument],
+    [engineReady, brailleMode, englishSubMode, fullWidthToHalfWidth, mathExamMode, commitDocument],
   );
 
   // --- Reverse sync: Braille Editor -> Print Text Editor ---
@@ -610,11 +659,89 @@ export function App() {
           mode: brailleMode,
           englishSubMode,
           fullWidthToHalfWidth,
+          mathExamMode,
         }),
       ),
     }));
     announce('已完成全文自動重新翻譯（已鎖定詞元保持不變）');
-  }, [engineReady, brailleMode, englishSubMode, fullWidthToHalfWidth, commitDocument, announce]);
+  }, [
+    engineReady,
+    brailleMode,
+    englishSubMode,
+    fullWidthToHalfWidth,
+    mathExamMode,
+    commitDocument,
+    announce,
+  ]);
+
+  const toggleMathExamMode = useCallback(() => {
+    const next = !mathExamMode;
+    setMathExamMode(next);
+    if (engineReady) {
+      commitDocument((prev) => ({
+        ...prev,
+        metadata: {
+          ...prev.metadata,
+          mathExamMode: next || undefined,
+        },
+        paragraphs: prev.paragraphs.map((p) =>
+          engineService.translator.retranslateParagraphRespectingLocks(p, {
+            mode: brailleMode,
+            englishSubMode,
+            fullWidthToHalfWidth,
+            mathExamMode: next,
+          }),
+        ),
+      }));
+    }
+    announce(
+      next
+        ? '已開啟數學試卷模式（算式優先，以 UEB 數學規則轉譯減號、分數、次方與下標）'
+        : '已關閉數學試卷模式（恢復一般文字與年月日／比數保護）',
+    );
+  }, [
+    mathExamMode,
+    engineReady,
+    brailleMode,
+    englishSubMode,
+    fullWidthToHalfWidth,
+    commitDocument,
+    announce,
+  ]);
+
+  const handleInsertMathSnippet = useCallback(
+    (snippet: string, label: string, selectPlaceholder?: string) => {
+      const baseText = localTextDraft ?? printText;
+      const el = textAreaRef.current;
+      const start = el ? (el.selectionStart ?? baseText.length) : baseText.length;
+      const end = el ? (el.selectionEnd ?? start) : start;
+      const nextText = baseText.slice(0, start) + snippet + baseText.slice(end);
+      setLocalTextDraft(null);
+      handlePrintTextChange(nextText);
+      setActiveDialog(null);
+      setActivePane('text');
+
+      let selStart = start + snippet.length;
+      let selEnd = selStart;
+      if (selectPlaceholder) {
+        const phIdx = snippet.indexOf(selectPlaceholder);
+        if (phIdx >= 0) {
+          selStart = start + phIdx;
+          selEnd = selStart + selectPlaceholder.length;
+        }
+      }
+      updateCursorState('text', nextText, selStart);
+      requestAnimationFrame(() => {
+        const target = textAreaRef.current;
+        if (target) {
+          target.focus();
+          target.setSelectionRange(selStart, selEnd);
+        }
+      });
+      announce(`已插入${label}`);
+    },
+    [localTextDraft, printText, handlePrintTextChange, updateCursorState, announce],
+  );
 
   const handleToggleLockPhrase = useCallback(() => {
     const para = doc.paragraphs[activeParaIdx];
@@ -709,6 +836,7 @@ export function App() {
     engineService.setDocumentCustomDict([]);
     clearEditorDrafts();
     setDoc(fresh);
+    setMathExamMode(false);
     setUndoStack([]);
     setRedoStack([]);
     setDirty(false);
@@ -743,9 +871,11 @@ export function App() {
           filename,
           brailleMode,
           englishSubMode,
+          mathExamMode,
         );
         clearEditorDrafts();
         setDoc(importedDoc);
+        setMathExamMode(Boolean(importedDoc.metadata.mathExamMode));
         setUndoStack([]);
         setRedoStack([]);
         // Critical rule: .brt or other imported files MUST be saved as .bxb (never overwrite .brt)
@@ -762,7 +892,7 @@ export function App() {
         announce(msg);
       }
     },
-    [brailleMode, englishSubMode, announce, clearEditorDrafts],
+    [brailleMode, englishSubMode, mathExamMode, announce, clearEditorDrafts],
   );
 
   // If Desktop app was launched or reopened by double-clicking a .bxb / .brt / .brf file, load it once ready
@@ -1407,7 +1537,7 @@ export function App() {
         if (keyLower === 'b') {
           e.preventDefault();
           announce(
-            `${BRAILLE_MODES[brailleMode].labelZh}，英文附屬模式：${BRAILLE_MODES[englishSubMode].labelZh}，Perkins 六鍵輸入${perkinsEnabled ? '已開啟' : '已關閉'}`,
+            `${BRAILLE_MODES[brailleMode].labelZh}，英文附屬模式：${BRAILLE_MODES[englishSubMode].labelZh}，Perkins 六鍵輸入${perkinsEnabled ? '已開啟' : '已關閉'}，數學試卷模式${mathExamMode ? '已開啟' : '已關閉'}`,
           );
           return;
         }
@@ -1475,6 +1605,11 @@ export function App() {
           switchBrailleMode('C');
           return;
         }
+        if (e.code === 'Digit5') {
+          e.preventDefault();
+          toggleMathExamMode();
+          return;
+        }
         if (e.code === 'Digit6') {
           e.preventDefault();
           setPerkinsEnabled((v) => {
@@ -1512,6 +1647,9 @@ export function App() {
         } else if (keyLower === 'u' && e.shiftKey) {
           e.preventDefault();
           setActiveDialog('updates');
+        } else if (keyLower === 'm' && e.shiftKey) {
+          e.preventDefault();
+          setActiveDialog('mathSymbols');
         } else if (keyLower === 'l') {
           e.preventDefault();
           setParagraphAlign('left');
@@ -1570,6 +1708,8 @@ export function App() {
     brailleMode,
     englishSubMode,
     perkinsEnabled,
+    mathExamMode,
+    toggleMathExamMode,
     doc.metadata.title,
     dirty,
     activeParaIdx,
@@ -1667,6 +1807,12 @@ export function App() {
             shortcut: `${modLabel}+F11`,
             onSelect: () => setActiveDialog('customDict'),
           },
+          {
+            id: 'math-symbols',
+            label: '插入數學符號與公式（UEB）…',
+            shortcut: `${modLabel}+Shift+M`,
+            onSelect: () => setActiveDialog('mathSymbols'),
+          },
           { id: 'sep1', label: '', separator: true },
           {
             id: 'm-c',
@@ -1718,6 +1864,13 @@ export function App() {
             onSelect: () => switchBrailleMode('comp8'),
           },
           { id: 'sep2', label: '', separator: true },
+          {
+            id: 'math-exam',
+            label: '數學試卷（算式優先 / UEB 數學）',
+            shortcut: `${altLabel}+5`,
+            checked: mathExamMode,
+            onSelect: toggleMathExamMode,
+          },
           {
             id: 'perkins',
             label: 'Perkins 六鍵並擊輸入模式 (F D S J K L)',
@@ -1878,6 +2031,8 @@ export function App() {
       handleAutoRetranslate,
       handleToggleLockPhrase,
       switchBrailleMode,
+      mathExamMode,
+      toggleMathExamMode,
       setParagraphAlign,
       adjustParagraphIndent,
       toggleParagraphPageBreak,
@@ -1947,6 +2102,9 @@ export function App() {
         case 'trans:custom-dict':
           setActiveDialog('customDict');
           break;
+        case 'trans:math-symbols':
+          setActiveDialog('mathSymbols');
+          break;
         case 'mode:C':
           switchBrailleMode('C');
           break;
@@ -1967,6 +2125,9 @@ export function App() {
           break;
         case 'mode:comp8':
           switchBrailleMode('comp8');
+          break;
+        case 'mode:math-exam':
+          toggleMathExamMode();
           break;
         case 'mode:perkins':
           setPerkinsEnabled((v) => {
@@ -2081,6 +2242,7 @@ export function App() {
     handleAutoRetranslate,
     handleToggleLockPhrase,
     switchBrailleMode,
+    toggleMathExamMode,
     setParagraphAlign,
     adjustParagraphIndent,
     toggleParagraphPageBreak,
@@ -2224,6 +2386,23 @@ export function App() {
             <button
               type="button"
               className="btn"
+              aria-pressed={mathExamMode}
+              onClick={toggleMathExamMode}
+              title={`開關數學試卷（算式優先 / UEB 數學）模式 (${altLabel}+5)`}
+            >
+              數學試卷：{mathExamMode ? '開' : '關'}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setActiveDialog('mathSymbols')}
+              title={`開啟數學符號與公式插入面板 (${modLabel}+Shift+M)`}
+            >
+              數學符號…
+            </button>
+            <button
+              type="button"
+              className="btn"
               aria-pressed={perkinsEnabled}
               onClick={() => {
                 setPerkinsEnabled((v) => {
@@ -2281,6 +2460,7 @@ export function App() {
             </label>
             <div className="pane-badges">
               <span className="badge">{BRAILLE_MODES[brailleMode].shortLabel}</span>
+              {mathExamMode && <span className="badge perkins-on">數學試卷 (UEB)</span>}
               {perkinsEnabled && (
                 <span className="badge perkins-on">六鍵輸入中 (F D S J K L + Space)</span>
               )}
@@ -2413,6 +2593,31 @@ export function App() {
               if (!engineReady) return;
               handlePrintTextChange(committed);
               updateCursorState('text', committed, e.currentTarget.selectionStart ?? committed.length);
+            }}
+            onPaste={(e) => {
+              if (!engineReady) return;
+              const html = e.clipboardData?.getData('text/html') ?? '';
+              const extracted = extractClipboardMathTextFromHtml(html);
+              if (extracted !== null) {
+                e.preventDefault();
+                const el = e.currentTarget;
+                const currentVal = localTextDraft ?? printText;
+                const start = el.selectionStart ?? currentVal.length;
+                const end = el.selectionEnd ?? start;
+                const updated = currentVal.slice(0, start) + extracted + currentVal.slice(end);
+                setLocalTextDraft(null);
+                handlePrintTextChange(updated);
+                const nextCaret = start + extracted.length;
+                updateCursorState('text', updated, nextCaret);
+                announce('已從剪貼簿貼上並轉換 Word 數學方程式');
+                requestAnimationFrame(() => {
+                  const target = textAreaRef.current;
+                  if (target) {
+                    target.focus();
+                    target.setSelectionRange(nextCaret, nextCaret);
+                  }
+                });
+              }
             }}
             onKeyUp={(e) => {
               if (isTextComposingRef.current || e.nativeEvent.isComposing) return;
@@ -2738,10 +2943,18 @@ export function App() {
         />
       )}
 
+      {activeDialog === 'mathSymbols' && (
+        <MathSymbolModal
+          onInsert={handleInsertMathSnippet}
+          onClose={() => setActiveDialog(null)}
+        />
+      )}
+
       {activeDialog === 'about' && (
         <AboutModal
           versions={versions}
           liblouisWasmVersion={liblouisWasmVersion}
+          mathCatVersion={mathCatVersion}
           dictEntryCount={dictEntryCount}
           onOpenGuide={() => setActiveDialog('help')}
           onClose={() => setActiveDialog(null)}

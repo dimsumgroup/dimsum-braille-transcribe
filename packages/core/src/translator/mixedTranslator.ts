@@ -1,11 +1,13 @@
 /**
- * Unified Mixed Cantonese + English Bidirectional Braille Translator.
+ * Unified Mixed Cantonese + English + UEB Mathematics Bidirectional Braille Translator.
  *
  * Routes:
- *  - Mode 'C' (Cantonese): segments mixed text into Cantonese/Chinese runs (via Dimsum Dictionary)
- *    and embedded English/number/URL runs (via liblouis using the chosen English sub-mode), inserting
- *    standard HK Braille space boundaries between Chinese and English runs (matching dimsum.brt).
- *  - Modes 'us-g1' | 'us-g2' | 'ueb-g1' | 'ueb-g2' | 'comp6' | 'comp8': routes directly to liblouis.
+ *  - Mode 'C' (Cantonese): segments mixed text into Cantonese/Chinese runs (via Dimsum Dictionary),
+ *    embedded English/number/URL runs (via liblouis), and UEB Mathematics runs (via MathCAT WASM),
+ *    inserting standard HK Braille space boundaries cleanly between runs.
+ *  - Modes 'ueb-g1' | 'ueb-g2' | 'us-g1' | 'us-g2': delegates English to liblouis and math runs to
+ *    MathCAT UEB Math when math engine is initialized.
+ *  - Modes 'comp6' | 'comp8': routes directly to liblouis.
  *  - Respects `locked` phrases (BRITE F12) and `manual` phrases (BRITE Shift+F11).
  *  - Supports full-width <-> half-width alphanumeric conversion (BRITE Alt+0).
  */
@@ -20,8 +22,12 @@ import type { CantoneseDictionary } from '../cantonese/dictionary.js';
 import { isCjkChar, translateCantoneseSegment } from '../cantonese/forward.js';
 import { CANTONESE_PUNCTUATION } from '../cantonese/punctuation.js';
 import { translateCantoneseReverse } from '../cantonese/reverse.js';
+import type { ImportedSegment } from '../codecs/docx.js';
 import type { Paragraph, PhraseToken } from '../document/model.js';
 import { nextId } from '../document/model.js';
+import { linearMathToMathml } from '../math/linearMathToMathml.js';
+import { splitTextIntoMathRuns, type ClassifiedRun } from '../math/mathDetector.js';
+import type { MathTranslatorBackend } from '../math/mathcatEngine.js';
 
 export interface EnglishTranslatorBackend {
   translate(text: string, mode: EnglishBrailleMode): string;
@@ -33,6 +39,8 @@ export interface TranslateOptions {
   englishSubMode: EnglishBrailleMode;
   /** Convert full-width ASCII alphanumerics to half-width before translating (Alt+0 toggle). */
   fullWidthToHalfWidth?: boolean;
+  /** Document-level switch prioritizing keyboard `-`/`/`/`_`/`^` formulas as UEB Math. */
+  mathExamMode?: boolean;
 }
 
 /** Convert full-width ASCII characters (！..～, 0xFF01..0xFF5E) to half-width or vice versa. */
@@ -68,6 +76,10 @@ function isChineseOrCjkPunct(ch: string): boolean {
   return isCjkChar(ch) || ch in CANTONESE_PUNCTUATION;
 }
 
+function isNonCantoneseRun(run: ClassifiedRun | undefined): boolean {
+  return Boolean(run && (run.kind === 'english' || run.kind === 'math'));
+}
+
 interface TextRun {
   kind: 'cantonese' | 'english';
   text: string;
@@ -94,7 +106,6 @@ export function splitMixedRuns(input: string): TextRun[] {
         if (isAsciiOrLatinWordChar(cur)) {
           j++;
         } else if (cur === ' ' || cur === '\t') {
-          // Keep spaces inside English run if another ASCII/Latin char follows before any Chinese char
           let k = j + 1;
           while (k < n && (chars[k] === ' ' || chars[k] === '\t')) k++;
           if (k < n && isAsciiOrLatinWordChar(chars[k]!)) {
@@ -111,7 +122,6 @@ export function splitMixedRuns(input: string): TextRun[] {
       continue;
     }
 
-    // Cantonese / CJK / whitespace run
     let j = i + 1;
     while (j < n && !isAsciiOrLatinWordChar(chars[j]!)) {
       j++;
@@ -127,28 +137,140 @@ export class MixedBrailleTranslator {
   constructor(
     public readonly dict: CantoneseDictionary,
     public readonly english: EnglishTranslatorBackend,
+    public readonly math?: MathTranslatorBackend,
   ) {}
+
+  private resolveMathGrade(opts: TranslateOptions): 1 | 2 {
+    if (opts.mode === 'ueb-g1' || opts.mode === 'us-g1') return 1;
+    if (opts.mode === 'C' && opts.englishSubMode === 'ueb-g1') return 1;
+    return 2;
+  }
+
+  private translateMathExpression(
+    linearText: string,
+    mathmlOverride: string | undefined,
+    opts: TranslateOptions,
+  ): { braille: string; mathml?: string } {
+    if (this.math?.isReady) {
+      const mml = mathmlOverride || linearMathToMathml(linearText);
+      try {
+        const braille = this.math.translateMathML(mml, { uebGrade: this.resolveMathGrade(opts) });
+        if (braille) {
+          return {
+            braille,
+            mathml: mathmlOverride,
+          };
+        }
+      } catch {
+        // Fall through cleanly while user is typing partial markup like `\frac{1}{`
+      }
+    }
+    const fallbackMode: EnglishBrailleMode = opts.mode === 'C' ? opts.englishSubMode : opts.mode;
+    return {
+      braille: this.english.translate(linearText, fallbackMode),
+    };
+  }
 
   /** Forward translate a single paragraph of print text into aligned PhraseTokens. */
   translateParagraphForward(text: string, opts: TranslateOptions): PhraseToken[] {
     if (!text) return [];
     const prepared = opts.fullWidthToHalfWidth ? toggleHalfFullWidthAlnum(text, false) : text;
+    const canUseMath = Boolean(this.math?.isReady && opts.mode !== 'comp6' && opts.mode !== 'comp8');
 
-    // Pure English / Computer Braille mode
+    // Pure English / Computer Braille mode (also routes math runs when MathCAT is ready)
     if (opts.mode !== 'C') {
-      const brl = this.english.translate(prepared, opts.mode);
-      return [
-        {
-          id: nextId('ph'),
-          text,
-          braille: brl,
-          mode: opts.mode,
-        },
-      ];
+      if (!canUseMath) {
+        const brl = this.english.translate(prepared, opts.mode);
+        return [
+          {
+            id: nextId('ph'),
+            text,
+            braille: brl,
+            mode: opts.mode,
+          },
+        ];
+      }
+
+      const runs = splitTextIntoMathRuns(prepared, {
+        mode: opts.mode,
+        mathExamMode: Boolean(opts.mathExamMode),
+      });
+      if (runs.every((r) => r.kind !== 'math')) {
+        const brl = this.english.translate(prepared, opts.mode);
+        return [
+          {
+            id: nextId('ph'),
+            text,
+            braille: brl,
+            mode: opts.mode,
+          },
+        ];
+      }
+
+      const phrases: PhraseToken[] = [];
+      let origOffset = 0;
+      for (let i = 0; i < runs.length; i++) {
+        const run = runs[i]!;
+        const origRunText = text.slice(origOffset, origOffset + run.text.length);
+        origOffset += run.text.length;
+
+        if (run.kind === 'math') {
+          const prevPhrase = phrases[phrases.length - 1];
+          const prevEndedWithSpace =
+            !prevPhrase ||
+            prevPhrase.braille.endsWith(BRAILLE_BLANK) ||
+            prevPhrase.braille.endsWith(' ');
+          if (prevPhrase && !prevEndedWithSpace) {
+            phrases.push({
+              id: nextId('ph'),
+              text: '',
+              braille: BRAILLE_BLANK,
+              mode: opts.mode,
+            });
+          }
+          const { braille, mathml } = this.translateMathExpression(run.text, undefined, opts);
+          phrases.push({
+            id: nextId('ph'),
+            text: origRunText,
+            braille,
+            mode: opts.mode,
+            mathml,
+          });
+        } else {
+          const prevPhrase = phrases[phrases.length - 1];
+          const prevWasMath =
+            i > 0 && runs[i - 1]!.kind === 'math';
+          if (prevWasMath && prevPhrase && !prevPhrase.braille.endsWith(BRAILLE_BLANK)) {
+            const firstCh = origRunText[0] ?? '';
+            if (firstCh && firstCh !== ' ' && !/^[,.;:!?)\]]/.test(firstCh)) {
+              phrases.push({
+                id: nextId('ph'),
+                text: '',
+                braille: BRAILLE_BLANK,
+                mode: opts.mode,
+              });
+            }
+          }
+          const brl = this.english.translate(run.text, opts.mode);
+          phrases.push({
+            id: nextId('ph'),
+            text: origRunText,
+            braille: brl,
+            mode: opts.mode,
+          });
+        }
+      }
+      return phrases;
     }
 
-    // Cantonese mode (supports automatic mixed Chinese + English/numbers)
-    const runs = splitMixedRuns(prepared);
+    // Cantonese mode (supports automatic mixed Chinese + English/numbers + UEB Math)
+    const runs: ClassifiedRun[] = canUseMath
+      ? splitTextIntoMathRuns(prepared, {
+          mode: 'C',
+          mathExamMode: Boolean(opts.mathExamMode),
+        })
+      : splitMixedRuns(prepared);
+
     const phrases: PhraseToken[] = [];
     let origOffset = 0;
 
@@ -164,19 +286,18 @@ export class MixedBrailleTranslator {
       const nextRun = runs[rIdx + 1];
 
       if (run.kind === 'cantonese') {
-        // Trim boundary ASCII spaces right next to English runs (preserving exact user spaces in ph.text)
         let segText = origRunText;
         let leadingSpaces = '';
         let trailingSpaces = '';
 
-        if (rIdx > 0 && runs[rIdx - 1]!.kind === 'english') {
+        if (rIdx > 0 && isNonCantoneseRun(runs[rIdx - 1])) {
           const m = /^ +/.exec(segText);
           if (m) {
             leadingSpaces = m[0];
             segText = segText.slice(leadingSpaces.length);
           }
         }
-        if (nextRun && nextRun.kind === 'english') {
+        if (isNonCantoneseRun(nextRun)) {
           const m = / +$/.exec(segText);
           if (m) {
             trailingSpaces = m[0];
@@ -184,7 +305,7 @@ export class MixedBrailleTranslator {
           }
         }
 
-        // Pure trailing spaces after an English run (e.g. user typing "Hello " before next word)
+        // Pure trailing spaces after an English/math run
         if (segText.length === 0 && leadingSpaces.length > 0 && !nextRun) {
           phrases.push({
             id: nextId('ph'),
@@ -196,11 +317,9 @@ export class MixedBrailleTranslator {
           continue;
         }
 
-        // If previous run was English and didn't end with space, and this Cantonese segment starts with CJK,
-        // add separator blank cell while preserving exact leadingSpaces in print text.
         if (
           rIdx > 0 &&
-          runs[rIdx - 1]!.kind === 'english' &&
+          isNonCantoneseRun(runs[rIdx - 1]) &&
           !prevEndedWithSpace &&
           segText.length > 0 &&
           isCjkChar(Array.from(segText)[0]!)
@@ -212,7 +331,7 @@ export class MixedBrailleTranslator {
             mode: opts.englishSubMode,
             cellsPerChar: leadingSpaces.length > 0 ? [1, ...Array(leadingSpaces.length - 1).fill(0)] : undefined,
           });
-        } else if (leadingSpaces.length > 0 && rIdx > 0 && runs[rIdx - 1]!.kind === 'english') {
+        } else if (leadingSpaces.length > 0 && rIdx > 0 && isNonCantoneseRun(runs[rIdx - 1])) {
           const firstCh = Array.from(segText)[0];
           const emitBlank = !prevEndedWithSpace && (!firstCh || isChineseOrCjkPunct(firstCh));
           phrases.push({
@@ -239,8 +358,7 @@ export class MixedBrailleTranslator {
           phrases.push(...cantoTokens);
         }
 
-        // If transitioning from CJK to English, insert space separator while preserving exact trailingSpaces
-        if (nextRun && nextRun.kind === 'english') {
+        if (isNonCantoneseRun(nextRun)) {
           if (phrases.length === 0 && trailingSpaces.length > 0) {
             phrases.push({
               id: nextId('ph'),
@@ -275,8 +393,32 @@ export class MixedBrailleTranslator {
             }
           }
         }
+      } else if (run.kind === 'math') {
+        if (rIdx > 0 && isNonCantoneseRun(runs[rIdx - 1]) && !prevEndedWithSpace) {
+          phrases.push({
+            id: nextId('ph'),
+            text: '',
+            braille: BRAILLE_BLANK,
+            mode: opts.englishSubMode,
+          });
+        }
+        const { braille, mathml } = this.translateMathExpression(run.text, undefined, opts);
+        phrases.push({
+          id: nextId('ph'),
+          text: origRunText,
+          braille,
+          mode: opts.englishSubMode,
+          mathml,
+        });
       } else {
-        // English / Number / URL run (translate half-width `run.text`, preserve verbatim `origRunText`)
+        if (rIdx > 0 && runs[rIdx - 1]!.kind === 'math' && !prevEndedWithSpace) {
+          phrases.push({
+            id: nextId('ph'),
+            text: '',
+            braille: BRAILLE_BLANK,
+            mode: opts.englishSubMode,
+          });
+        }
         const brl = this.english.translate(run.text, opts.englishSubMode);
         phrases.push({
           id: nextId('ph'),
@@ -288,6 +430,116 @@ export class MixedBrailleTranslator {
     }
 
     return phrases;
+  }
+
+  /**
+   * Forward translate rich `.docx` segments (where imported OMML / MathType objects carry exact MathML).
+   */
+  translateRichParagraphForward(segments: ImportedSegment[], opts: TranslateOptions): PhraseToken[] {
+    if (!segments || segments.length === 0) return [];
+    const tokens: PhraseToken[] = [];
+
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i]!;
+      const prevPhrase = tokens[tokens.length - 1];
+      const prevEndedWithSpace =
+        !prevPhrase ||
+        prevPhrase.braille.endsWith(BRAILLE_BLANK) ||
+        prevPhrase.braille.endsWith(' ');
+
+      if (seg.kind === 'math') {
+        if (prevPhrase && !prevEndedWithSpace) {
+          tokens.push({
+            id: nextId('ph'),
+            text: '',
+            braille: BRAILLE_BLANK,
+            mode: opts.mode === 'C' ? opts.englishSubMode : opts.mode,
+          });
+        }
+        const { braille } = this.translateMathExpression(seg.text, seg.mathml, opts);
+        tokens.push({
+          id: nextId('ph'),
+          text: seg.text,
+          braille,
+          mode: opts.mode === 'C' ? opts.englishSubMode : opts.mode,
+          mathml: seg.mathml,
+        });
+        continue;
+      }
+
+      // Text segment possibly bordering imported math segments
+      let segText = seg.text;
+      let leadingSpaces = '';
+      let trailingSpaces = '';
+      const prevWasMath = i > 0 && segments[i - 1]!.kind === 'math';
+      const nextIsMath = i + 1 < segments.length && segments[i + 1]!.kind === 'math';
+
+      if (prevWasMath) {
+        const m = /^ +/.exec(segText);
+        if (m) {
+          leadingSpaces = m[0];
+          segText = segText.slice(leadingSpaces.length);
+        }
+      }
+      if (nextIsMath) {
+        const m = / +$/.exec(segText);
+        if (m) {
+          trailingSpaces = m[0];
+          segText = segText.slice(0, segText.length - trailingSpaces.length);
+        }
+      }
+
+      if (prevWasMath && prevPhrase) {
+        const firstCh = Array.from(segText)[0];
+        const emitBlank =
+          !prevEndedWithSpace &&
+          (leadingSpaces.length > 0 ||
+            !firstCh ||
+            (opts.mode === 'C'
+              ? isCjkChar(firstCh) || (Boolean(CANTONESE_PUNCTUATION[firstCh]?.spaceBefore))
+              : !/^[,.;:!?)\]]/.test(firstCh)));
+
+        if (leadingSpaces.length > 0 || emitBlank) {
+          tokens.push({
+            id: nextId('ph'),
+            text: leadingSpaces,
+            braille: emitBlank ? BRAILLE_BLANK : '',
+            mode: opts.mode === 'C' ? opts.englishSubMode : opts.mode,
+            cellsPerChar: leadingSpaces.length > 0
+              ? (emitBlank ? [1, ...Array(leadingSpaces.length - 1).fill(0)] : Array(leadingSpaces.length).fill(0))
+              : undefined,
+          });
+        }
+      }
+
+      if (segText.length > 0) {
+        const subTokens = this.translateParagraphForward(segText, opts);
+        // If prevWasMath emitted a leading blank or text starts with punct after math, check opening quote spaceBefore:
+        tokens.push(...subTokens);
+      }
+
+      if (nextIsMath) {
+        const lastNow = tokens[tokens.length - 1];
+        const endsBlank =
+          !lastNow ||
+          lastNow.braille.endsWith(BRAILLE_BLANK) ||
+          lastNow.braille.endsWith(' ');
+        if (trailingSpaces.length > 0 || !endsBlank) {
+          const emitBlank = !endsBlank;
+          tokens.push({
+            id: nextId('ph'),
+            text: trailingSpaces,
+            braille: emitBlank ? BRAILLE_BLANK : '',
+            mode: opts.mode === 'C' ? opts.englishSubMode : opts.mode,
+            cellsPerChar: trailingSpaces.length > 0
+              ? (emitBlank ? [1, ...Array(trailingSpaces.length - 1).fill(0)] : Array(trailingSpaces.length).fill(0))
+              : undefined,
+          });
+        }
+      }
+    }
+
+    return tokens;
   }
 
   /**
@@ -316,7 +568,7 @@ export class MixedBrailleTranslator {
   }
 
   /**
-   * Re-translate a Paragraph's unlocked phrases (respects `locked` and `manual` flags — BRITE F11/F12).
+   * Re-translate a Paragraph's unlocked phrases (respects `locked`, `manual`, and imported `mathml` — BRITE F11/F12).
    */
   retranslateParagraphRespectingLocks(para: Paragraph, opts: TranslateOptions): Paragraph {
     const newPhrases: PhraseToken[] = [];
@@ -324,6 +576,22 @@ export class MixedBrailleTranslator {
 
     const flushUnlocked = () => {
       if (!unlockedBuffer) return;
+      const prevPhrase = newPhrases[newPhrases.length - 1];
+      if (
+        prevPhrase?.mathml &&
+        !prevPhrase.braille.endsWith(BRAILLE_BLANK) &&
+        !prevPhrase.braille.endsWith(' ')
+      ) {
+        const firstCh = Array.from(unlockedBuffer)[0] ?? '';
+        if (opts.mode === 'C' ? isCjkChar(firstCh) : firstCh !== ' ' && !/^[,.;:!?)\]]/.test(firstCh)) {
+          newPhrases.push({
+            id: nextId('ph'),
+            text: '',
+            braille: BRAILLE_BLANK,
+            mode: opts.mode === 'C' ? opts.englishSubMode : opts.mode,
+          });
+        }
+      }
       newPhrases.push(...this.translateParagraphForward(unlockedBuffer, opts));
       unlockedBuffer = '';
     };
@@ -332,6 +600,27 @@ export class MixedBrailleTranslator {
       if (ph.locked || ph.manual || ph.braille === '$page') {
         flushUnlocked();
         newPhrases.push(ph);
+      } else if (ph.mathml && this.math?.isReady && opts.mode !== 'comp6' && opts.mode !== 'comp8') {
+        flushUnlocked();
+        const prevPhrase = newPhrases[newPhrases.length - 1];
+        const prevEndedWithSpace =
+          !prevPhrase ||
+          prevPhrase.braille.endsWith(BRAILLE_BLANK) ||
+          prevPhrase.braille.endsWith(' ');
+        if (prevPhrase && !prevEndedWithSpace) {
+          newPhrases.push({
+            id: nextId('ph'),
+            text: '',
+            braille: BRAILLE_BLANK,
+            mode: opts.mode === 'C' ? opts.englishSubMode : opts.mode,
+          });
+        }
+        const { braille } = this.translateMathExpression(ph.text, ph.mathml, opts);
+        newPhrases.push({
+          ...ph,
+          braille,
+          mode: opts.mode === 'C' ? opts.englishSubMode : opts.mode,
+        });
       } else {
         unlockedBuffer += ph.text;
       }

@@ -53,6 +53,8 @@ export interface PhraseToken {
   cellsPerChar?: number[];
   /** Alternative readings / homophone candidates (for interactive proofreading). */
   alternatives?: string[];
+  /** Original Presentation MathML preserved for imported Word/MathType equations (exact re-translation). */
+  mathml?: string;
 }
 
 export interface Paragraph {
@@ -78,6 +80,8 @@ export interface DocumentMetadata {
   englishSubMode: EnglishBrailleMode;
   /** Source format if imported (e.g. 'brt', 'docx', 'rtf', 'txt', 'brf'). */
   importedFrom?: string;
+  /** Document-level toggle: prioritize keyboard ASCII operators (`-`, `/`, `_`, `^`) as UEB math. */
+  mathExamMode?: boolean;
 }
 
 export interface BxbDocument {

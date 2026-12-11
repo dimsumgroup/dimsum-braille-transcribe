@@ -50,6 +50,7 @@ export function decodeBxb(bytes: Uint8Array): BxbDocument {
       defaultMode: parsed.metadata?.defaultMode ?? 'C',
       englishSubMode: parsed.metadata?.englishSubMode ?? 'ueb-g2',
       importedFrom: parsed.metadata?.importedFrom,
+      mathExamMode: parsed.metadata?.mathExamMode,
     },
     layout: {
       ...defaultLayout,

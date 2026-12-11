@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-10T03:28:36Z",
+  "generatedAt": "2026-12-11T15:16:39Z",
   "cantonese": {
     "id": "dimsum-cantonese-braille",
     "name": "點心粵語點字字庫",
@@ -50,5 +50,15 @@
     "wasmSha256": "8fecf4fa08858bfaf6ca7b44a82ae3f329792b598e419e42cf5618fbbf6acea0",
     "license": "LGPL-2.1-or-later",
     "upstream": "https://github.com/liblouis/liblouis/releases/tag/v3.40.0"
+  },
+  "math": {
+    "id": "mathcat-ueb-math",
+    "name": "DAISY MathCAT UEB 數學點字引擎",
+    "version": "0.7.8",
+    "wasmUrl": "mathcat/mathcat.wasm",
+    "wasmSizeBytes": 2401633,
+    "wasmSha256": "385dd812d05bfc909606d9b8efff34bd9d2630511f3d5234e88a9cea2f787994",
+    "license": "MIT",
+    "upstream": "https://github.com/NSoiffer/MathCAT"
   }
 }

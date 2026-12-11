@@ -17,11 +17,14 @@ CORE_ASSETS = ROOT / "packages" / "core" / "assets"
 WEB_PUBLIC = ROOT / "apps" / "web" / "public"
 WEB_TABLES_DIR = WEB_PUBLIC / "tables"
 WEB_LIBLOUIS_DIR = WEB_PUBLIC / "liblouis"
+WEB_MATHCAT_DIR = WEB_PUBLIC / "mathcat"
 
 
 def main() -> None:
     dict_meta = json.loads((CORE_ASSETS / "dimsum_dict_meta.json").read_text(encoding="utf-8"))
     en_meta = json.loads((CORE_ASSETS / "liblouis" / "english-tables-meta.json").read_text(encoding="utf-8"))
+    math_meta_path = CORE_ASSETS / "mathcat" / "mathcat-meta.json"
+    math_meta = json.loads(math_meta_path.read_text(encoding="utf-8")) if math_meta_path.exists() else None
 
     manifest = {
         "schemaVersion": 1,
@@ -57,14 +60,31 @@ def main() -> None:
         },
     }
 
+    if math_meta:
+        manifest["math"] = {
+            "id": math_meta["id"],
+            "name": math_meta["name"],
+            "version": math_meta["version"],
+            "wasmUrl": "mathcat/mathcat.wasm",
+            "wasmSizeBytes": math_meta["wasmSizeBytes"],
+            "wasmSha256": math_meta["wasmSha256"],
+            "license": math_meta["license"],
+            "upstream": math_meta["upstream"],
+        }
+
     WEB_TABLES_DIR.mkdir(parents=True, exist_ok=True)
     WEB_LIBLOUIS_DIR.mkdir(parents=True, exist_ok=True)
+    WEB_MATHCAT_DIR.mkdir(parents=True, exist_ok=True)
 
     # Copy compressed runtime assets into apps/web/public/
     shutil.copy2(CORE_ASSETS / "dimsum_dict.tsv.gz", WEB_TABLES_DIR / "dimsum_dict.tsv.gz")
     shutil.copy2(CORE_ASSETS / "liblouis" / "english-tables.json.gz", WEB_TABLES_DIR / "english-tables.json.gz")
     shutil.copy2(CORE_ASSETS / "liblouis" / "liblouis.wasm", WEB_LIBLOUIS_DIR / "liblouis.wasm")
     shutil.copy2(CORE_ASSETS / "liblouis" / "liblouis.mjs", WEB_LIBLOUIS_DIR / "liblouis.mjs")
+    if (CORE_ASSETS / "mathcat" / "mathcat.wasm").exists():
+        shutil.copy2(CORE_ASSETS / "mathcat" / "mathcat.wasm", WEB_MATHCAT_DIR / "mathcat.wasm")
+    if (CORE_ASSETS / "mathcat" / "mathcat.mjs").exists():
+        shutil.copy2(CORE_ASSETS / "mathcat" / "mathcat.mjs", WEB_MATHCAT_DIR / "mathcat.mjs")
 
     manifest_json = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
     (CORE_ASSETS / "tables-manifest.json").write_text(manifest_json, encoding="utf-8")

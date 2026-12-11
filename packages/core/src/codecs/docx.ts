@@ -1,13 +1,30 @@
 /**
- * Pure TypeScript Word (`.docx`) Importer.
+ * Pure TypeScript Word (`.docx`) Importer with OMML, MathType OLE, Superscript/Subscript,
+ * and Symbol-Font Support.
  *
- * Uses `fflate.unzipSync` to extract `word/document.xml` directly (works identically in
- * browser, Web Worker, Node.js, and Tauri) while preserving paragraph structure, headings,
- * paragraph alignment (left/center/right), tabs, line breaks, and explicit page breaks.
+ * Uses `fflate.unzipSync` + `xmlMiniDom` to extract `word/document.xml`, `word/_rels/document.xml.rels`,
+ * and `word/embeddings/oleObject*.bin` completely offline (Browser, WebView2, WKWebView, Node.js):
+ *  - Word built-in equations (`<m:oMath>` / `<m:oMathPara>`) -> MathML + "做法 C" display text
+ *  - MathType / Equation Editor 3.0 OLE objects (`<w:object><o:OLEObject ...>`) -> MTEF v3/v5 -> MathML + "做法 C"
+ *  - Word `<w:vertAlign w:val="superscript|subscript"/>` -> `^...` / `_...`
+ *  - Word `Symbol`-font runs and `<w:sym>` -> canonical Unicode math / Greek symbols
+ *  - Counts embedded non-equation figures/diagrams (`diagramCount`) for user feedback
  */
 
 import { unzipSync } from 'fflate';
 import type { ParagraphAlign } from '../document/model.js';
+import { mtefBytesToMath, extractEquationNativeStream } from '../math/mtefToMathml.js';
+import { ommlNodeToMath } from '../math/ommlToMathml.js';
+import { decodeSymbolFontString, decodeWordSymElement } from '../math/symbolFontMap.js';
+import { hasUnambiguousMathChar } from '../math/mathDetector.js';
+import {
+  findChild,
+  findChildren,
+  getAttr,
+  getTextContent,
+  parseXml,
+  type XmlElementNode,
+} from '../math/xmlMiniDom.js';
 
 export interface ImportedParagraph {
   text: string;
@@ -15,19 +32,147 @@ export interface ImportedParagraph {
   pageBreakBefore?: boolean;
 }
 
-function decodeXmlEntities(str: string): string {
-  return str
-    .replace(/&apos;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#([0-9]+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
-    .replace(/&amp;/g, '&');
+export type ImportedSegment =
+  | { kind: 'text'; text: string }
+  | { kind: 'math'; text: string; mathml: string };
+
+export interface RichImportedParagraph extends ImportedParagraph {
+  segments: ImportedSegment[];
 }
 
-/** Parse a `.docx` file's bytes into structured paragraphs (text + alignment + page breaks). */
-export function extractParagraphsFromDocx(bytes: Uint8Array): ImportedParagraph[] {
+export interface ExtractedDocxResult {
+  paragraphs: RichImportedParagraph[];
+  mathCount: number;
+  ommlCount: number;
+  mathtypeCount: number;
+  diagramCount: number;
+}
+
+function normalizeRelTarget(target: string): string {
+  const clean = target.replace(/^\/+/, '').replace(/^\.\//, '');
+  if (clean.startsWith('word/')) return clean;
+  if (clean.startsWith('../')) return clean.replace(/^\.\.\//, '');
+  return `word/${clean}`;
+}
+
+function buildRelationshipsMap(files: Record<string, Uint8Array>): Map<string, string> {
+  const rels = new Map<string, string>();
+  const relBytes = files['word/_rels/document.xml.rels'];
+  if (!relBytes) return rels;
+  const relXml = new TextDecoder('utf-8').decode(relBytes);
+  const root = parseXml(relXml);
+  if (!root) return rels;
+  for (const child of root.children) {
+    if (child.kind === 'element' && child.localName === 'Relationship') {
+      const id = getAttr(child, 'Id');
+      const target = getAttr(child, 'Target');
+      if (id && target) {
+        rels.set(id, normalizeRelTarget(target));
+      }
+    }
+  }
+  return rels;
+}
+
+function getRunFormatting(runEl: XmlElementNode): {
+  isSymbolFont: boolean;
+  vertAlign: 'superscript' | 'subscript' | 'baseline' | null;
+} {
+  const rPr = findChild(runEl, 'rPr');
+  if (!rPr) return { isSymbolFont: false, vertAlign: null };
+
+  let isSymbolFont = false;
+  const fonts = findChild(rPr, 'rFonts');
+  if (fonts) {
+    const ascii = (getAttr(fonts, 'w:ascii') ?? getAttr(fonts, 'ascii') ?? '').toLowerCase();
+    const hAnsi = (getAttr(fonts, 'w:hAnsi') ?? getAttr(fonts, 'hAnsi') ?? '').toLowerCase();
+    if (ascii === 'symbol' || hAnsi === 'symbol') {
+      isSymbolFont = true;
+    }
+  }
+
+  let vertAlign: 'superscript' | 'subscript' | 'baseline' | null = null;
+  const vaEl = findChild(rPr, 'vertAlign');
+  if (vaEl) {
+    const val = (getAttr(vaEl, 'w:val') ?? getAttr(vaEl, 'val') ?? '').toLowerCase();
+    if (val === 'superscript' || val === 'subscript' || val === 'baseline') {
+      vertAlign = val;
+    }
+  }
+
+  return { isSymbolFont, vertAlign };
+}
+
+function formatVertAlignText(
+  kind: 'superscript' | 'subscript',
+  rawText: string,
+  prevText: string,
+): { formatted: string; isMath: boolean } {
+  if (!rawText) return { formatted: '', isMath: false };
+  const lead = /^\s*/.exec(rawText)?.[0] ?? '';
+  const trail = /\s*$/.exec(rawText)?.[0] ?? '';
+  const core = rawText.trim();
+  if (!core) return { formatted: rawText, isMath: false };
+
+  // Keep ordinary English ordinal suffixes (`1st`, `2nd`, `3rd`, `4th`) as plain text
+  if (kind === 'superscript' && /\d$/.test(prevText) && /^(st|nd|rd|th)$/i.test(core)) {
+    return { formatted: rawText, isMath: false };
+  }
+
+  const op = kind === 'superscript' ? '^' : '_';
+  const body = /^[A-Za-z0-9]$/.test(core) ? core : `{${core}}`;
+  return {
+    formatted: `${lead}${op}${body}${trail}`,
+    isMath: true,
+  };
+}
+
+function findOleObjectDescendant(el: XmlElementNode): XmlElementNode | null {
+  for (const child of el.children) {
+    if (child.kind !== 'element') continue;
+    if (child.localName === 'OLEObject') return child;
+    const nested = findOleObjectDescendant(child);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+function pushTextSegment(segments: ImportedSegment[], txt: string): void {
+  if (!txt) return;
+  const last = segments[segments.length - 1];
+  if (last && last.kind === 'text') {
+    last.text += txt;
+  } else {
+    segments.push({ kind: 'text', text: txt });
+  }
+}
+
+function segmentsToText(segments: ImportedSegment[]): string {
+  return segments.map((s) => s.text).join('');
+}
+
+function getLastTextTail(segments: ImportedSegment[]): string {
+  const last = segments[segments.length - 1];
+  return last ? last.text : '';
+}
+
+function cloneAndMergeParagraphSegments(segments: ImportedSegment[]): ImportedSegment[] {
+  const out: ImportedSegment[] = [];
+  for (const seg of segments) {
+    if (seg.kind === 'text') {
+      pushTextSegment(out, seg.text);
+    } else {
+      out.push({ ...seg });
+    }
+  }
+  return out;
+}
+
+/**
+ * Extract rich structured paragraphs from a `.docx` file, decoding Word OMML equations,
+ * MathType / Equation 3.0 OLE embeddings, superscript/subscript runs, and Symbol-font characters.
+ */
+export function extractRichDocx(bytes: Uint8Array): ExtractedDocxResult {
   const files = unzipSync(bytes);
   const docXmlBytes = files['word/document.xml'];
   if (!docXmlBytes) {
@@ -35,75 +180,279 @@ export function extractParagraphsFromDocx(bytes: Uint8Array): ImportedParagraph[
   }
 
   const xml = new TextDecoder('utf-8').decode(docXmlBytes);
-  const paragraphs: ImportedParagraph[] = [];
+  const root = parseXml(xml);
+  if (!root) {
+    throw new Error('無法解析 Word (.docx) 文件結構');
+  }
 
-  // Match every <w:p> ... </w:p> element (non-greedy; handles <w:p/> self-closing too)
-  const paraRe = /<w:p\b[^>]*>([\s\S]*?)<\/w:p>|<w:p\b[^>]*\/>/g;
-  let pm: RegExpExecArray | null;
-  let pendingPageBreak = false;
+  const relMap = buildRelationshipsMap(files);
+  const oleCache = new Map<string, ReturnType<typeof mtefBytesToMath>>();
 
-  while ((pm = paraRe.exec(xml)) !== null) {
-    const inner = pm[1] ?? '';
-
-    // Alignment via <w:jc w:val="center|right|left|both"/>
-    let align: ParagraphAlign = 'left';
-    const jcMatch = /<w:jc\b[^>]*w:val="([^"]+)"/.exec(inner);
-    if (jcMatch) {
-      const val = jcMatch[1]!.toLowerCase();
-      if (val === 'center') align = 'center';
-      else if (val === 'right') align = 'right';
+  const decodeOleRel = (rId: string) => {
+    const zipPath = relMap.get(rId);
+    if (!zipPath) return null;
+    if (oleCache.has(zipPath)) return oleCache.get(zipPath) ?? null;
+    const oleBytes = files[zipPath];
+    if (!oleBytes) {
+      oleCache.set(zipPath, null);
+      return null;
     }
+    const mtef = extractEquationNativeStream(oleBytes);
+    const decoded = mtef ? mtefBytesToMath(mtef) : null;
+    oleCache.set(zipPath, decoded);
+    return decoded;
+  };
 
-    const hasPageBreakBefore = /<w:pageBreakBefore\b/.test(inner);
-    const hasInlinePageBreak = /<w:br\b[^>]*w:type="page"/.test(inner);
+  let mathCount = 0;
+  let ommlCount = 0;
+  let mathtypeCount = 0;
+  let diagramCount = 0;
+  let pendingPageBreak = false;
+  const paragraphs: RichImportedParagraph[] = [];
 
-    // Extract text runs (<w:t>), tabs (<w:tab/>), soft breaks (<w:br/>) in document order
-    let text = '';
-    const tokenRe = /<w:t\b[^>]*>([\s\S]*?)<\/w:t>|<w:tab\b[^>]*\/>|<w:br\b([^>]*)\/>/g;
-    let tm: RegExpExecArray | null;
-    while ((tm = tokenRe.exec(inner)) !== null) {
-      if (tm[1] !== undefined) {
-        text += decodeXmlEntities(tm[1]);
-      } else if (tm[0].startsWith('<w:tab')) {
-        text += ' ';
-      } else if (tm[0].startsWith('<w:br')) {
-        const brAttrs = tm[2] ?? '';
-        if (/w:type="page"/.test(brAttrs)) {
-          // Treat mid-paragraph page break as breaking to next paragraph
-          if (text.length > 0) {
-            paragraphs.push({
-              text,
-              align,
-              pageBreakBefore: pendingPageBreak || hasPageBreakBefore || undefined,
-            });
-            text = '';
-            pendingPageBreak = true;
-          } else {
-            pendingPageBreak = true;
-          }
+  // Collect `<w:p>` blocks in document order without descending into alternate fallback branches
+  const paraElements: XmlElementNode[] = [];
+  const collectParagraphs = (node: XmlElementNode, insideParagraph: boolean) => {
+    for (const child of node.children) {
+      if (child.kind !== 'element') continue;
+      if (child.localName === 'AlternateContent') {
+        const choice = findChild(child, 'Choice');
+        if (choice) {
+          collectParagraphs(choice, insideParagraph);
         } else {
-          text += '\n';
+          const fallback = findChild(child, 'Fallback');
+          if (fallback) collectParagraphs(fallback, insideParagraph);
         }
+        continue;
+      }
+      if (child.localName === 'p') {
+        paraElements.push(child);
+        collectParagraphs(child, true);
+      } else {
+        collectParagraphs(child, insideParagraph);
       }
     }
+  };
+  collectParagraphs(root, false);
 
-    // Split any embedded soft line breaks into paragraphs
-    const subLines = text.split('\n');
-    for (let si = 0; si < subLines.length; si++) {
-      const sub = subLines[si]!;
+  for (const pEl of paraElements) {
+    const pPr = findChild(pEl, 'pPr');
+    let align: ParagraphAlign = 'left';
+    const jcEl = pPr ? findChild(pPr, 'jc') : undefined;
+    const jcVal = (jcEl ? getAttr(jcEl, 'w:val') ?? getAttr(jcEl, 'val') : undefined)?.toLowerCase();
+    if (jcVal === 'center') align = 'center';
+    else if (jcVal === 'right') align = 'right';
+
+    const hasPageBreakBefore = Boolean(pPr && findChild(pPr, 'pageBreakBefore'));
+
+    let curSegments: ImportedSegment[] = [];
+    let hasInlinePageBreakEmpty = false;
+
+    const flushLine = (forcePageBreakBefore: boolean) => {
+      const merged = cloneAndMergeParagraphSegments(curSegments);
       paragraphs.push({
-        text: sub,
+        text: segmentsToText(merged),
         align,
-        pageBreakBefore:
-          si === 0 && (pendingPageBreak || hasPageBreakBefore) ? true : undefined,
+        pageBreakBefore: forcePageBreakBefore ? true : undefined,
+        segments: merged,
       });
-      if (si === 0) pendingPageBreak = false;
-    }
+      curSegments = [];
+    };
 
-    if (hasInlinePageBreak && text.length === 0) {
-      pendingPageBreak = true;
+    const walkInline = (el: XmlElementNode) => {
+      for (const child of el.children) {
+        if (child.kind !== 'element') continue;
+        const ln = child.localName;
+
+        // Skip nested paragraphs (e.g. textbox content inside drawing — already collected independently)
+        if (ln === 'p') continue;
+
+        if (ln === 'AlternateContent') {
+          const choice = findChild(child, 'Choice');
+          if (choice) walkInline(choice);
+          else {
+            const fallback = findChild(child, 'Fallback');
+            if (fallback) walkInline(fallback);
+          }
+          continue;
+        }
+
+        if (ln === 'oMathPara' || ln === 'oMath') {
+          const converted = ommlNodeToMath(child);
+          if (converted.displayText || converted.mathml) {
+            ommlCount++;
+            mathCount++;
+            curSegments.push({
+              kind: 'math',
+              text: converted.displayText,
+              mathml: converted.mathml,
+            });
+          }
+          continue;
+        }
+
+        if (ln === 'drawing') {
+          diagramCount++;
+          continue;
+        }
+
+        if (ln === 'pict') {
+          const ole = findOleObjectDescendant(child);
+          if (ole) {
+            const rId = getAttr(ole, 'r:id') ?? getAttr(ole, 'id');
+            const decoded = rId ? decodeOleRel(rId) : null;
+            if (decoded) {
+              mathtypeCount++;
+              mathCount++;
+              curSegments.push({
+                kind: 'math',
+                text: decoded.displayText,
+                mathml: decoded.mathml,
+              });
+              continue;
+            }
+          }
+          diagramCount++;
+          continue;
+        }
+
+        if (ln === 'object') {
+          const ole = findOleObjectDescendant(child);
+          if (ole) {
+            const rId = getAttr(ole, 'r:id') ?? getAttr(ole, 'id');
+            const decoded = rId ? decodeOleRel(rId) : null;
+            if (decoded) {
+              mathtypeCount++;
+              mathCount++;
+              curSegments.push({
+                kind: 'math',
+                text: decoded.displayText,
+                mathml: decoded.mathml,
+              });
+              continue;
+            }
+          }
+          diagramCount++;
+          continue;
+        }
+
+        if (ln === 'r') {
+          const fmt = getRunFormatting(child);
+          for (const rChild of child.children) {
+            if (rChild.kind !== 'element') continue;
+            const rln = rChild.localName;
+
+            if (rln === 't' || rln === 'delText') {
+              let txt = getTextContent(rChild);
+              if (fmt.isSymbolFont) {
+                txt = decodeSymbolFontString(txt);
+                for (const c of txt) {
+                  if (hasUnambiguousMathChar(c)) {
+                    mathCount++;
+                    break;
+                  }
+                }
+              }
+              if (fmt.vertAlign === 'superscript' || fmt.vertAlign === 'subscript') {
+                const { formatted, isMath } = formatVertAlignText(
+                  fmt.vertAlign,
+                  txt,
+                  getLastTextTail(curSegments),
+                );
+                if (isMath) mathCount++;
+                pushTextSegment(curSegments, formatted);
+              } else {
+                pushTextSegment(curSegments, txt);
+              }
+            } else if (rln === 'sym') {
+              const sym = decodeWordSymElement(
+                getAttr(rChild, 'w:font') ?? getAttr(rChild, 'font'),
+                getAttr(rChild, 'w:char') ?? getAttr(rChild, 'char'),
+              );
+              if (sym) {
+                if (hasUnambiguousMathChar(sym)) mathCount++;
+                pushTextSegment(curSegments, sym);
+              }
+            } else if (rln === 'tab') {
+              pushTextSegment(curSegments, ' ');
+            } else if (rln === 'br') {
+              const brType = (getAttr(rChild, 'w:type') ?? getAttr(rChild, 'type') ?? '').toLowerCase();
+              if (brType === 'page') {
+                if (curSegments.length > 0 && segmentsToText(curSegments).length > 0) {
+                  flushLine(pendingPageBreak || hasPageBreakBefore);
+                  pendingPageBreak = true;
+                } else {
+                  pendingPageBreak = true;
+                  hasInlinePageBreakEmpty = true;
+                }
+              } else {
+                flushLine(pendingPageBreak || hasPageBreakBefore);
+                pendingPageBreak = false;
+              }
+            } else if (
+              rln === 'drawing' ||
+              rln === 'pict' ||
+              rln === 'object' ||
+              rln === 'oMath' ||
+              rln === 'oMathPara' ||
+              rln === 'AlternateContent'
+            ) {
+              // Reuse same element handlers via wrapper
+              walkInline({
+                kind: 'element',
+                name: 'wrap',
+                localName: 'wrap',
+                prefix: '',
+                attrs: {},
+                children: [rChild],
+              });
+            }
+          }
+          continue;
+        }
+
+        // Recurse into `<w:hyperlink>`, `<w:smartTag>`, `<w:sdtContent>`, `<w:ins>`, etc.
+        if (ln !== 'pPr' && ln !== 'rPr') {
+          walkInline(child);
+        }
+      }
+    };
+
+    walkInline(pEl);
+
+    if (curSegments.length > 0 || !hasInlinePageBreakEmpty) {
+      const merged = cloneAndMergeParagraphSegments(curSegments);
+      const isFirstOnPara = paragraphs.length === 0 || segmentsToText(merged).length > 0 || !hasInlinePageBreakEmpty;
+      if (isFirstOnPara) {
+        paragraphs.push({
+          text: segmentsToText(merged),
+          align,
+          pageBreakBefore: pendingPageBreak || hasPageBreakBefore ? true : undefined,
+          segments: merged,
+        });
+        pendingPageBreak = false;
+      }
     }
   }
 
-  return paragraphs.length > 0 ? paragraphs : [{ text: '', align: 'left' }];
+  return {
+    paragraphs:
+      paragraphs.length > 0
+        ? paragraphs
+        : [{ text: '', align: 'left', pageBreakBefore: undefined, segments: [] }],
+    mathCount,
+    ommlCount,
+    mathtypeCount,
+    diagramCount,
+  };
+}
+
+/** Parse a `.docx` file's bytes into structured paragraphs (text + alignment + page breaks). */
+export function extractParagraphsFromDocx(bytes: Uint8Array): ImportedParagraph[] {
+  const { paragraphs } = extractRichDocx(bytes);
+  return paragraphs.map((p) => ({
+    text: p.text,
+    align: p.align,
+    pageBreakBefore: p.pageBreakBefore,
+  }));
 }

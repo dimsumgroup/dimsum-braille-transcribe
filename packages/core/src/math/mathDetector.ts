@@ -1,0 +1,545 @@
+/**
+ * Smart Dual-Trigger Math Expression Detector (`mathDetector.ts`).
+ *
+ * Allows teachers to stay in Cantonese (`C`) or English (`ueb-g1`/`ueb-g2`) mode WITHOUT
+ * ever switching modes manually for formulas:
+ *  - Rule A (Always active in non-computer modes): Unambiguous math (explicit `\frac{...}{...}`,
+ *    `\sqrt{...}`, dedicated Unicode math symbols `× ÷ ± − ≠ ≤ ≥ ≈ ≅ √ ∠ △ ⊥ ∥ ° π α β Γ ² ³ ½ ...`)
+ *    and their surrounding formula tokens are routed to UEB Math.
+ *  - Rule B (Active when `mathExamMode: true`): Keyboard linear math syntax (`-`, `–`, `/`, `^`, `_`,
+ *    `=`, `<`, `>`, `+`, `f(x)`, `sin`/`cos`/`log`/`ln`, `45 cm^3`, isolated single-letter variables
+ *    in Cantonese mode) routes to UEB Math, while literary question numbering (`1.`, `(a)`, `(b)`)
+ *    and URLs/emails stay normal literary UEB.
+ *  - When `mathExamMode: false`, ambiguous ASCII tokens (`2025-2026`, `男/女`, `3/5`, `exam_01`)
+ *    remain ordinary literary/Cantonese text.
+ *
+ * Guarantee: `runs.map(r => r.text).join('') === input` ALWAYS holds verbatim.
+ */
+
+import type { BrailleMode } from '../braille/encoding.js';
+import { isCjkChar } from '../cantonese/forward.js';
+import { CANTONESE_PUNCTUATION } from '../cantonese/punctuation.js';
+
+export type TextRunKind = 'cantonese' | 'english' | 'math';
+
+export interface ClassifiedRun {
+  kind: TextRunKind;
+  text: string;
+}
+
+const UNAMBIGUOUS_MATH_CHARS = new Set([
+  '×',
+  '÷',
+  '±',
+  '∓',
+  '−',
+  '≠',
+  '≤',
+  '≥',
+  '≈',
+  '≅',
+  '≡',
+  '∝',
+  '∼',
+  '∞',
+  '∠',
+  '△',
+  '▽',
+  '⊥',
+  '∥',
+  '∴',
+  '∵',
+  '∈',
+  '∉',
+  '⊂',
+  '⊆',
+  '⊄',
+  '⊃',
+  '⊇',
+  '∪',
+  '∩',
+  '∅',
+  '→',
+  '←',
+  '↔',
+  '⇒',
+  '⇐',
+  '⇔',
+  '∂',
+  '∇',
+  '∑',
+  '∏',
+  '∫',
+  '√',
+  '∛',
+  '∜',
+  '°',
+  '′',
+  '″',
+  '⋅',
+  '∗',
+  '⁰',
+  '¹',
+  '²',
+  '³',
+  '⁴',
+  '⁵',
+  '⁶',
+  '⁷',
+  '⁸',
+  '⁹',
+  '⁺',
+  '⁻',
+  '⁼',
+  '⁽',
+  '⁾',
+  'ⁿ',
+  'ⁱ',
+  '₀',
+  '₁',
+  '₂',
+  '₃',
+  '₄',
+  '₅',
+  '₆',
+  '₇',
+  '₈',
+  '₉',
+  '₊',
+  '₋',
+  'ₙ',
+  '½',
+  '⅓',
+  '⅔',
+  '¼',
+  '¾',
+  '⅕',
+  '⅖',
+  '⅗',
+  '⅘',
+  '⅙',
+  '⅚',
+  '⅛',
+  '⅜',
+  '⅝',
+  '⅞',
+  'π',
+  'θ',
+  'α',
+  'β',
+  'γ',
+  'δ',
+  'ε',
+  'λ',
+  'μ',
+  'ρ',
+  'σ',
+  'τ',
+  'φ',
+  'ω',
+  'Γ',
+  'Δ',
+  'Θ',
+  'Λ',
+  'Σ',
+  'Φ',
+  'Ψ',
+  'Ω',
+]);
+
+function isMathStyledCodepoint(cp: number): boolean {
+  return (cp >= 0x1d400 && cp <= 0x1d7ff) || (cp >= 0x0391 && cp <= 0x03c9);
+}
+
+export function hasUnambiguousMathChar(ch: string): boolean {
+  if (!ch) return false;
+  if (UNAMBIGUOUS_MATH_CHARS.has(ch)) return true;
+  const cp = ch.codePointAt(0)!;
+  return isMathStyledCodepoint(cp);
+}
+
+function isNonCjkAtomChar(ch: string): boolean {
+  if (!ch) return false;
+  if (UNAMBIGUOUS_MATH_CHARS.has(ch)) return true;
+  const cp = ch.codePointAt(0)!;
+  if (isMathStyledCodepoint(cp)) return true;
+  if ((cp >= 0x21 && cp <= 0x7e) || (cp >= 0x00c0 && cp <= 0x024f)) return true;
+  if (ch === '\u2013' || ch === '…') {
+    // Keep en-dash or ellipsis inside an active non-CJK expression if flanked later; caller handles prose `…`
+    return true;
+  }
+  return false;
+}
+
+function isUrlOrEmail(segment: string): boolean {
+  return /^(https?:\/\/|www\.|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/i.test(
+    segment.trim(),
+  );
+}
+
+const QUESTION_LABEL_PREFIX_RE =
+  /^((?:\d{1,3}\.|[A-D]\.|[IVXivx]{1,4}\.|\((?:[a-z]{1,4}|[ivx]{1,4}|\d{1,3})\))(?:\s+(?=\((?:[a-z]{1,4}|[ivx]{1,4}|\d{1,3})\))|\s+|$))+/;
+
+const TRAILING_PUNCT_RE = /([.,;:!?]+)$/;
+
+const PURE_HYPHENATED_ENGLISH_WORD_RE = /^[a-z]{2,}(?:-[a-z]{2,})+$/i;
+const PURE_SNAKE_CASE_RE = /^[a-z]{2,}(?:_[a-z]{2,})+$/i;
+
+function isLiteraryProseToken(token: string, mathExamMode: boolean, mode: BrailleMode): boolean {
+  const t = token.trim();
+  if (!t) return true;
+  if (isUrlOrEmail(t)) return true;
+  if (containsUnambiguousMath(t)) return false;
+
+  // Literary question / sub-question / MCQ labels
+  if (/^(?:\d{1,3}\.|[A-D]\.|\((?:[a-z]{1,4}|[ivx]{1,4}|\d{1,3})\))$/i.test(t)) {
+    return true;
+  }
+
+  // When mathExamMode is OFF, all remaining plain ASCII spans are non-math
+  if (!mathExamMode) {
+    return true;
+  }
+
+  // Plain whole English word (>= 2 letters) without math operators/scripts/units
+  if (/^[A-Za-z]{2,}$/.test(t)) {
+    // Function word followed by nothing is literary unless trig/log followed by argument elsewhere
+    return true;
+  }
+
+  // Pure integers or decimals without operators (e.g. `2026`, `3.14`) are literary unless part of an equation
+  if (/^\d+(?:\.\d+)?$/.test(t)) {
+    return true;
+  }
+
+  // Hyphenated multi-letter English prose (`e-mail`, `well-known`, `multi-step`) -> literary
+  if (PURE_HYPHENATED_ENGLISH_WORD_RE.test(t) && !/^(sin|cos|tan|log|ln)-/i.test(t)) {
+    return true;
+  }
+
+  // `snake_case` multi-letter lowercase identifiers (`file_name`, `test_case`) -> literary
+  if (PURE_SNAKE_CASE_RE.test(t) && !/^(log|lim)_/i.test(t)) {
+    return true;
+  }
+
+  // Single ASCII letter: math variable ONLY in Cantonese mode (`C`) when not a literary `A.` etc.
+  if (/^[A-Za-z]$/.test(t)) {
+    return mode !== 'C';
+  }
+
+  // Check if contains math syntax/operators
+  if (containsExamModeMath(t)) {
+    return false;
+  }
+
+  return true;
+}
+
+function containsUnambiguousMath(text: string): boolean {
+  if (/\\(?:frac|sqrt|times|div|pm|leq?|geq?|neq?|approx|cong|perp|parallel|angle|triangle|pi|theta|alpha|beta|bar|vec|hat|overline)\b/.test(text)) {
+    return true;
+  }
+  if (/√\s*[\(\{A-Za-z0-9\\]/.test(text)) {
+    return true;
+  }
+  for (const ch of text) {
+    if (hasUnambiguousMathChar(ch)) return true;
+  }
+  return false;
+}
+
+function containsExamModeMath(text: string): boolean {
+  if (/[=<>^]/.test(text)) return true;
+  if (/\\(?:frac|sqrt)\{/.test(text)) return true;
+  // Subscripts like `L_1`, `log_9`, `x_n`, `a_{10}` (exclude lowercase snake_case handled separately)
+  if (/(?:[A-Za-z0-9]|\\w+)_(?:\{[^}]+\}|[A-Za-z0-9]+)/.test(text) && !PURE_SNAKE_CASE_RE.test(text)) {
+    return true;
+  }
+  // Fractions/ratios `a/b` or `7/12` or `y/2` (not URL)
+  if (!isUrlOrEmail(text) && /[A-Za-z0-9)\]}]\s*\/\s*[A-Za-z0-9(\[{]/.test(text)) {
+    return true;
+  }
+  // Addition or subtraction (`+`, `-`, `–`) in math expression (not pure hyphenated prose word)
+  if (/[+]/.test(text)) return true;
+  if (/[-–]/.test(text) && !PURE_HYPHENATED_ENGLISH_WORD_RE.test(text)) {
+    if (/^[-–]\d/.test(text) || /[0-9)\]}A-Za-z°]\s*[-–]\s*[0-9(\[{A-Za-z√\\]/.test(text) || /[-–][A-Za-z]/.test(text)) {
+      return true;
+    }
+  }
+  // Function call notation `f(x)`, `P(1)`, `f(20/9)`, `log_9(...)`
+  if (/\b[A-Za-z][A-Za-z0-9_]*\([^)]+\)/.test(text)) {
+    return true;
+  }
+  // Trig/log followed by argument `sin x`, `cos θ`, `tan 45`
+  if (/\b(?:sin|cos|tan|csc|sec|cot|arcsin|arccos|arctan|log|ln|lg)\b/i.test(text) && /\b(?:sin|cos|tan|csc|sec|cot|arcsin|arccos|arctan|log|ln|lg)\s+[A-Za-z0-9(\\]/i.test(text)) {
+    return true;
+  }
+  // Implicit multiplication like `2x`, `3mn` (digit + single letters, not ordinal `1st`/`2nd`/`3rd`/`4th`)
+  if (/\b\d+[A-Za-z]+\b/.test(text) && !/^\d+(?:st|nd|rd|th)$/i.test(text)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Split a non-CJK segment (which may look like `(a) m^2 + 3mn - 28n^2` or `3. ` or `L_1 : x + hy - 11 = 0`)
+ * into sub-runs (`english` vs `math`), preserving EVERY character verbatim (including spaces).
+ */
+function classifyNonCjkSpan(
+  span: string,
+  mode: BrailleMode,
+  mathExamMode: boolean,
+): ClassifiedRun[] {
+  if (!span) return [];
+
+  const runs: ClassifiedRun[] = [];
+  let rest = span;
+
+  // 1. Preserve leading question label (`3.`, `1.`, `(a)`, `4. (a)`, `(b)`) as literary English
+  if (!containsUnambiguousMath(rest.slice(0, 6)) || /^\d+\.\s+/.test(rest) || /^\([a-z0-9]+\)\s+/i.test(rest)) {
+    const lm = QUESTION_LABEL_PREFIX_RE.exec(rest);
+    if (lm && lm[0].trim().length > 0) {
+      const fullLabel = lm[0];
+      const trimmedLabel = fullLabel.replace(/\s+$/, '');
+      const trailingWs = fullLabel.slice(trimmedLabel.length);
+      runs.push({ kind: 'english', text: trimmedLabel });
+      if (trailingWs) {
+        runs.push({ kind: 'cantonese', text: trailingWs });
+      }
+      rest = rest.slice(fullLabel.length);
+      if (!rest) return runs;
+    }
+  }
+
+  // 2. If URL or Email, keep entire token as English
+  if (isUrlOrEmail(rest)) {
+    runs.push({ kind: 'english', text: rest });
+    return runs;
+  }
+
+  // 3. Check if remaining span has Rule-A unambiguous math OR Rule-B exam math
+  const hasExplicit = containsUnambiguousMath(rest);
+  const hasExam = mathExamMode && containsExamModeMath(rest);
+
+  if (!hasExplicit && !hasExam) {
+    // No binary math operators or explicit markup; check literary vs isolated single letter in Cantonese mode
+    if (!isLiteraryProseToken(rest, mathExamMode, mode)) {
+      runs.push({ kind: 'math', text: rest });
+    } else {
+      runs.push({ kind: 'english', text: rest });
+    }
+    return runs;
+  }
+
+  // Strip trailing sentence punctuation like `.` or `,` ONLY if not part of decimal/ellipsis like `...P(m)`
+  let trailingPunct = '';
+  const pm = TRAILING_PUNCT_RE.exec(rest);
+  if (pm && !rest.endsWith('...') && !/\.\d+$/.test(rest)) {
+    // Keep `!` in `n!` or `.` after single word?Wait: usually Chinese sentences end with `。`, English math sentence ends with `x = 1.`
+    if (pm[1] === ',' || pm[1] === ';') {
+      trailingPunct = pm[1];
+      rest = rest.slice(0, rest.length - trailingPunct.length);
+    } else if (pm[1] === '.' && rest.includes('=')) {
+      trailingPunct = '.';
+      rest = rest.slice(0, rest.length - 1);
+    }
+  }
+
+  // Preserve leading/trailing whitespace as separators if any
+  const leadMatch = /^(\s+)/.exec(rest);
+  if (leadMatch) {
+    runs.push({ kind: 'cantonese', text: leadMatch[1]! });
+    rest = rest.slice(leadMatch[1]!.length);
+  }
+  let trailWs = '';
+  const tailMatch = /(\s+)$/.exec(rest);
+  if (tailMatch) {
+    trailWs = tailMatch[1]!;
+    rest = rest.slice(0, rest.length - trailWs.length);
+  }
+
+  if (rest) {
+    // In mixed English+Math sentences (e.g. `Solve y = 2x + 1 for x`), if mode !== 'C' and spaces separate
+    // plain English words from math equation, split on word runs when plain words appear around equation!
+    if (mode !== 'C' && /\s/.test(rest) && /[A-Za-z]{3,}\s+/.test(rest)) {
+      splitEnglishProseAndMath(rest, mathExamMode, runs);
+    } else {
+      runs.push({ kind: 'math', text: rest });
+    }
+  }
+  if (trailingPunct) {
+    runs.push({ kind: 'english', text: trailingPunct });
+  }
+  if (trailWs) {
+    runs.push({ kind: 'cantonese', text: trailWs });
+  }
+
+  return runs;
+}
+
+/**
+ * Inside English modes (`ueb-g1`/`ueb-g2`) or multi-word ASCII spans, separate English prose words
+ * (e.g. `Find the value of ` / ` where ` / `and `) from adjacent math formulas (`y = 2x + 1`).
+ */
+function splitEnglishProseAndMath(
+  text: string,
+  mathExamMode: boolean,
+  out: ClassifiedRun[],
+): void {
+  // Split preserving whitespace tokens
+  const parts = text.split(/(\s+)/);
+  let bufKind: 'english' | 'math' | null = null;
+  let buf = '';
+
+  const flush = () => {
+    if (!buf || !bufKind) return;
+    // Trim edge whitespace off math buf into english/separator if transitioning
+    out.push({ kind: bufKind, text: buf });
+    bufKind = null;
+    buf = '';
+  };
+
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    if (!part) continue;
+    if (/^\s+$/.test(part)) {
+      buf += part;
+      continue;
+    }
+
+    const isMathToken =
+      containsUnambiguousMath(part) ||
+      (mathExamMode &&
+        (containsExamModeMath(part) ||
+          /^[=<>+\-–×÷±⊥∥≅≈≤≥≠]$/.test(part) ||
+          (/^[A-Za-z]$/.test(part) &&
+            parts[i + 2] !== undefined &&
+            (/^[=<>+\-–×÷]$/.test(parts[i + 2]!) || containsExamModeMath(parts[i + 2]!))) ||
+          (/^\d+(?:\.\d+)?$/.test(part) &&
+            (parts[i + 2] !== undefined &&
+              (/^[=<>+\-–×÷]$/.test(parts[i + 2]!) || /^cm\^|km\^|m\^/i.test(parts[i + 2]!))))));
+
+    const tokKind: 'english' | 'math' = isMathToken ? 'math' : 'english';
+    if (bufKind === null) {
+      bufKind = tokKind;
+      buf = part;
+    } else if (bufKind === tokKind) {
+      buf += part;
+    } else {
+      // Keep separating whitespace between bufKind and tokKind outside the math run
+      const wsTail = /(\s+)$/.exec(buf);
+      if (wsTail) {
+        buf = buf.slice(0, buf.length - wsTail[1]!.length);
+        flush();
+        out.push({ kind: 'english', text: wsTail[1]! });
+        bufKind = tokKind;
+        buf = part;
+      } else {
+        flush();
+        bufKind = tokKind;
+        buf = part;
+      }
+    }
+  }
+  flush();
+}
+
+/**
+ * Split a full paragraph print string into contiguous `cantonese`, `english`, and `math` runs,
+ * guaranteeing `runs.map(r => r.text).join('') === input`.
+ */
+export function splitTextIntoMathRuns(
+  input: string,
+  opts: { mode: BrailleMode; mathExamMode: boolean },
+): ClassifiedRun[] {
+  if (!input) return [];
+
+  if (opts.mode === 'comp6' || opts.mode === 'comp8') {
+    return [{ kind: 'english', text: input }];
+  }
+
+  // First pass: segment into raw CJK/Cantonese spans vs non-CJK spans
+  // Note: `\u2026` (`…`) inside a math formula like `P(1)P(2)…P(m)` stays inside the non-CJK span
+  // if preceded by ASCII/math chars and followed by ASCII/math chars!
+  const chars = Array.from(input);
+  const n = chars.length;
+  const rawSpans: Array<{ isCjk: boolean; text: string }> = [];
+
+  const isPartOfNonCjk = (idx: number): boolean => {
+    const ch = chars[idx]!;
+    if (isCjkChar(ch)) return false;
+    if (ch in CANTONESE_PUNCTUATION) {
+      // Allow `…` inside math like `P(2)…P(m)`
+      if (ch === '…') {
+        const prev = idx > 0 ? chars[idx - 1]! : '';
+        const next = idx + 1 < n ? chars[idx + 1]! : '';
+        return isNonCjkAtomChar(prev) && !isCjkChar(prev) && isNonCjkAtomChar(next) && !isCjkChar(next);
+      }
+      return false;
+    }
+    return isNonCjkAtomChar(ch);
+  };
+
+  let i = 0;
+  while (i < n) {
+    if (isPartOfNonCjk(i)) {
+      let j = i + 1;
+      while (j < n) {
+        if (isPartOfNonCjk(j)) {
+          j++;
+        } else if (chars[j] === ' ' || chars[j] === '\t') {
+          let k = j + 1;
+          while (k < n && (chars[k] === ' ' || chars[k] === '\t')) k++;
+          if (k < n && isPartOfNonCjk(k)) {
+            j = k;
+          } else {
+            break;
+          }
+        } else {
+          break;
+        }
+      }
+      rawSpans.push({ isCjk: false, text: chars.slice(i, j).join('') });
+      i = j;
+    } else {
+      let j = i + 1;
+      while (j < n && !isPartOfNonCjk(j)) {
+        j++;
+      }
+      rawSpans.push({ isCjk: true, text: chars.slice(i, j).join('') });
+      i = j;
+    }
+  }
+
+  // Second pass: classify each non-CJK span cleanly
+  const out: ClassifiedRun[] = [];
+  const pushRun = (r: ClassifiedRun) => {
+    if (!r.text) return;
+    const prev = out[out.length - 1];
+    if (prev && prev.kind === r.kind) {
+      prev.text += r.text;
+    } else {
+      out.push({ ...r });
+    }
+  };
+
+  for (const span of rawSpans) {
+    if (span.isCjk) {
+      pushRun({
+        kind: opts.mode === 'C' ? 'cantonese' : 'english',
+        text: span.text,
+      });
+    } else {
+      const sub = classifyNonCjkSpan(span.text, opts.mode, opts.mathExamMode);
+      for (const s of sub) {
+        if (s.kind === 'cantonese' && opts.mode !== 'C') {
+          pushRun({ kind: 'english', text: s.text });
+        } else {
+          pushRun(s);
+        }
+      }
+    }
+  }
+
+  return out;
+}

@@ -8,6 +8,7 @@
   "scripts": {
     "build:dict": "python3 scripts/build_dict.py --verify",
     "build:liblouis": "bash scripts/build_liblouis_wasm.sh",
+    "build:mathcat": "bash scripts/build_mathcat_wasm.sh",
     "build:manifest": "python3 scripts/build_manifest.py",
     "build:core": "pnpm --filter @dimsum/core build",
     "build:web": "pnpm --filter @dimsum/web build",

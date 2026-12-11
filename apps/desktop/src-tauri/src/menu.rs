@@ -98,6 +98,12 @@ pub fn build_native_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R
         .item(&m(app, "trans:manual", "手動翻譯 / 切換多音詞候選 (Shift+F11)…", None)?)
         .item(&m(app, "trans:lock", "鎖定 / 解鎖目前詞元翻譯 (F12)", None)?)
         .item(&m(app, "trans:custom-dict", "管理自訂詞庫…", Some("CmdOrCtrl+F11"))?)
+        .item(&m(
+            app,
+            "trans:math-symbols",
+            "插入數學符號與公式（UEB）…",
+            Some("CmdOrCtrl+Shift+M"),
+        )?)
         .separator()
         .item(&m(app, "mode:C", "廣東話點字模式 (Alt+4)", None)?)
         .item(&m(app, "mode:ueb-g2", "二級統一英文點字模式 UEB Grade 2", None)?)
@@ -107,6 +113,7 @@ pub fn build_native_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R
         .item(&m(app, "mode:comp6", "電腦點字模式 6 點 (Alt+3)", None)?)
         .item(&m(app, "mode:comp8", "電腦點字模式 8 點", None)?)
         .separator()
+        .item(&m(app, "mode:math-exam", "開關數學試卷（算式優先）模式 (Alt+5)", None)?)
         .item(&m(app, "mode:perkins", "開關 Perkins 六鍵輸入模式 (Alt+6)", None)?)
         .item(&m(app, "mode:halfwidth", "開關自動全形轉半形 (Alt+0)", None)?)
         .build()?;

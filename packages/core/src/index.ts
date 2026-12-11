@@ -11,6 +11,15 @@ export * from './cantonese/syllables.js';
 // English & Computer Braille engine (liblouis WASM)
 export * from './english/liblouisEngine.js';
 
+// UEB Math Braille engine (DAISY MathCAT WASM) & OMML/MTEF/Linear math converters
+export * from './math/linearMathToMathml.js';
+export * from './math/mathcatEngine.js';
+export * from './math/mathDetector.js';
+export * from './math/mtefToMathml.js';
+export * from './math/ommlToMathml.js';
+export * from './math/symbolFontMap.js';
+export * from './math/xmlMiniDom.js';
+
 // Unified mixed translator
 export * from './translator/mixedTranslator.js';
 

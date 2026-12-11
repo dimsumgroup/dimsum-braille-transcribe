@@ -1,0 +1,20 @@
+[package]
+name = "mathcat_wasm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mathcat = { version = "0.7.8", default-features = false, features = ["include-zip", "lang-en", "braille-ueb"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

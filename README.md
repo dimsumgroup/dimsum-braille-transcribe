@@ -8,9 +8,9 @@
 - **使用者說明手冊**：見 [`docs/USER_GUIDE.md`](./docs/USER_GUIDE.md)（桌面版與網頁版程式內亦可按 `F1` 直接離線查閱）
 - **AI 協作與工程交接文件**：見 [`AGENTS.md`](./AGENTS.md) 與 [`docs/HANDOFF.md`](./docs/HANDOFF.md)（供協作開發者與 AI Coding Agents 快速掌握架構、字庫更新與發布流程）
 
-本專案由 **Dimsum Group** 獨立研發，結合 23.5 萬詞**點心粵語點字字庫**與最新官方 **liblouis v3.40.0** 英文／電腦點字引擎，並全面針對螢幕閱讀器（NVDA、JAWS、VoiceOver）及點字顯示器（Refreshable Braille Display）優化。
+本專案由 **Dimsum Group** 獨立研發，結合 23.5 萬詞**點心粵語點字字庫**、最新官方 **liblouis v3.40.0** 英文／電腦點字引擎與 **DAISY MathCAT v0.7.8** UEB 數學點字引擎，並全面針對螢幕閱讀器（NVDA、JAWS、VoiceOver）及點字顯示器（Refreshable Braille Display）優化。
 
-> **English Summary**: *Dimsum Braille Transcribe* (independently developed by **Dimsum Group**, creators of [Dimsum Braille IME](https://www.dimsumbrl.work/)) is an open-source, screen-reader-first Cantonese & English bidirectional Braille translation editor for **Web (PWA at https://transcribe.dimsumbrl.work), Windows, and macOS**, powered by the curated Dimsum Cantonese Braille dictionary (235,172 entries) and official `liblouis v3.40.0` (UEB G1/G2, US G1/G2, Comp6, Comp8) compiled to WebAssembly.
+> **English Summary**: *Dimsum Braille Transcribe* (independently developed by **Dimsum Group**, creators of [Dimsum Braille IME](https://www.dimsumbrl.work/)) is an open-source, screen-reader-first Cantonese, English & UEB Mathematics Braille translation editor for **Web (PWA at https://transcribe.dimsumbrl.work), Windows, and macOS**, powered by the curated Dimsum Cantonese Braille dictionary (235,172 entries), official `liblouis v3.40.0` (UEB G1/G2, US G1/G2, Comp6, Comp8), and DAISY `MathCAT v0.7.8` (UEB Technical Math) compiled to WebAssembly.
 
 ---
 
@@ -22,6 +22,10 @@
   - 內建多音詞、專有名詞修正與**個人／文件自訂詞庫**（最高優先級，獨立儲存，永不被字表更新覆蓋）。
 - **最新官方英文與電腦點字引擎（liblouis v3.40.0 WASM）**
   - 完整引入官方 `liblouis v3.40.0` 及全部相依表檔，支援 **UEB Grade 1 / Grade 2**、**US English Grade 1 / Grade 2**、**6 點電腦點字（Comp6）**與**8 點電腦點字（Comp8）**雙向轉譯。
+- **UEB 統一英文數學點字引擎（DAISY MathCAT v0.7.8 WASM）**
+  - 支援直接匯入含 **Word 內建公式（OMML）**、**MathType / Equation 3.0 方程式（OLE MTEF v3/v5）**、上下標與 `Symbol` 字型的 `.docx` 試卷，以及由 Word 剪貼簿直接複製貼上方程式。
+  - 無須切換至獨立數學基底模式：廣東話／英文模式下遇到數學符號即自動轉譯，並提供文件級「**數學試卷（算式優先）**」切換（`Alt+5` / `.bxb` 自動記住）與無障礙「**插入數學符號與公式**」視窗（`Ctrl+Shift+M`）。
+  - 嚴格執行中數混排空格規範：數學算式與中文字之間自動保留一個點字空格（`⠀`），遇非空格中文標點（如 `，。；：`）則不重複留空；關閉數學試卷模式時自動保護日期（`2025-2026`）、比數（`3/5`）及一般文字不被誤譯。
 - **雙視窗即時同步 ＋ Perkins 六鍵點字輸入**
   - **文字編輯區**與**點字編輯區**（預設輸出標準 **Unicode 點字 `U+2800–U+28FF`**，點字顯示器直接精準摸讀，亦可切換 NABCC ASCII 檢視）雙向即時同步。
   - 內建 **Perkins 六鍵點字輸入模式**（`Alt+6` 開關：`F / D / S` 對應 1/2/3 點，`J / K / L` 對應 4/5/6 點，`Space` 空格），在無點字鍵盤的一般筆電上也能高速輸入 6 點點字。
@@ -44,7 +48,9 @@
 | 開啟系統原生功能表列 | `Alt` / `F10` / `Alt+F/E/T/O/V/H` | `VO+M`（頂部選單列） |
 | 切換文字編輯區 ↔ 點字編輯區 | `F6` 或 `Ctrl+Tab` | `F6` 或 `Cmd+Tab` |
 | 切換點字模式（文字/粵語/二級/一級/六點/八點） | `Alt+0` / `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4` | `Option+0` – `Option+4` |
+| 開關數學試卷模式（算式優先 / UEB 數學） | `Alt+5` | `Option+5` |
 | 切換 Perkins 六鍵點字輸入模式 | `Alt+6` | `Option+6` |
+| 插入 UEB 數學符號與公式 | `Ctrl+Shift+M` | `Cmd+Shift+M` |
 | 切換英文子表（UEB 2級 / UEB 1級 / US 2級） | `Ctrl+Alt+1` / `2` / `3` | `Cmd+Shift+1` / `2` / `3` |
 | 開新檔案 / 開啟檔案 / 儲存 `.bxb` / 另存 `.bxb` | `Ctrl+N` / `O` / `S` / `Ctrl+Shift+S` | `Cmd+N` / `O` / `S` / `Cmd+Shift+S` |
 | 列印預覽與點字列印（RAW / 格式化點字 `.brf`） | `Ctrl+P` | `Cmd+P` |
@@ -76,13 +82,16 @@ dimsum-braille-transcribe/
 │   ├── build_dict.py              # 粵語字庫清洗、單格字空格校驗與 Gzip 編譯管線
 │   ├── build_liblouis_wasm.sh     # 官方 liblouis v3.40.0 Emscripten WASM 編譯腳本
 │   ├── liblouis_wasm_bridge.c     # UCS-4 Unicode 點字雙向轉譯 C Bridge
+│   ├── build_mathcat_wasm.sh      # DAISY MathCAT v0.7.8 UEB 數學點字 WASM 編譯腳本
+│   ├── mathcat-wasm/              # MathCAT WASM Rust/C-ABI 封裝模組
 │   └── build_manifest.py          # 產生 SHA-256 校驗之 tables-manifest.json
 ├── packages/core/                 # @dimsum/core：純 TypeScript 雙向引擎、排版與檔案編解碼器
 │   ├── src/cantonese/             # 點心粵語正向／反向轉譯引擎、標點與單格字處理
 │   ├── src/english/               # liblouis WASM 英文與電腦點字引擎
-│   ├── src/translator/            # 中英混排智慧分詞與雙向同步協調器
+│   ├── src/math/                  # MathCAT WASM UEB 數學點字、OMML/MTEF(MathType) 與算式解析器
+│   ├── src/translator/            # 中英數混排智慧分詞與雙向同步協調器
 │   ├── src/document/              # .bxb 文件模型與 40×26 點字自動換行分頁引擎
-│   ├── src/codecs/                # .bxb / .brt（僅讀取）/ .brf / .txt / .docx / .rtf
+│   ├── src/codecs/                # .bxb / .brt（僅讀取）/ .brf / .txt / .docx(含公式) / .rtf
 │   └── src/updates/               # 字表版本比對與 WebCrypto SHA-256 驗證
 ├── apps/web/                      # @dimsum/web：無障礙 React + Vite PWA 網頁版前端
 ├── apps/desktop/                  # @dimsum/desktop：Tauri v2 Windows / macOS 原生桌面包裝
@@ -104,7 +113,7 @@ dimsum-braille-transcribe/
 ### 環境需求
 - **Node.js 22+** 與 **pnpm 10+**
 - **Python 3.12+**（建置粵語字庫與 manifest）
-- **Rust 1.77+**（僅建置桌面版時需要）
+- **Rust 1.77+**（建置桌面版或重新編譯 `MathCAT` WASM 時需要）
 - **Emscripten**（僅更新並重新編譯官方 `liblouis` WASM 時需要）
 
 ### 快速啟動（網頁版）
@@ -117,7 +126,7 @@ pnpm build
 pnpm dev
 ```
 
-### 重新建置字庫與字表清單（當點心字庫或官方 liblouis 更新時）
+### 重新建置字庫與引擎資產（當點心字庫、官方 liblouis 或 MathCAT 更新時）
 
 ```bash
 # 1. 清洗並驗證點心粵語字庫
@@ -126,7 +135,10 @@ pnpm build:dict
 # 2. （可選）從官方來源重新編譯最新 liblouis WASM 與英文點字表
 LIBLOUIS_VERSION=3.40.0 pnpm build:liblouis
 
-# 3. 更新 SHA-256 tables-manifest.json 並同步至網頁版 public/
+# 3. （可選）重新編譯 MathCAT v0.7.8 UEB 數學點字 WASM（需安裝 wasm32-unknown-unknown target）
+pnpm build:mathcat
+
+# 4. 更新 SHA-256 tables-manifest.json 並同步至網頁版 public/
 pnpm build:manifest
 ```
 
@@ -158,4 +170,5 @@ CLOUDFLARE_API_TOKEN=<token> CLOUDFLARE_ACCOUNT_ID=<account_id> pnpm --filter @d
 
 - 本專案程式碼以 **MIT License** 開源（詳見 [`LICENSE`](./LICENSE)）。
 - 內嵌之英文與電腦點字轉譯引擎 **[liblouis](https://github.com/liblouis/liblouis)**（獨立編譯為 `liblouis.wasm` 動態載入模組）及其官方點字表採用 **GNU LGPL v2.1 or later** 授權；您可依 LGPL 條款自由替換或重新編譯 `liblouis.wasm`。
+- 內嵌之 UEB 數學點字轉譯引擎 **[MathCAT](https://github.com/NSoiffer/MathCAT)**（v0.7.8，獨立編譯為 `mathcat.wasm` 動態載入模組）採用 **MIT License** 授權。
 - 點心粵語點字字庫由 **[Dimsum Group](https://www.dimsumbrl.work/)**（點心粵語點字輸入法團隊）維護。

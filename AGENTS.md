@@ -49,27 +49,37 @@ Check every user-facing UI string, help modal, documentation file, and release n
 7. **Three-Channel Independent Update Policy:**
    - **Web PWA:** Silently checks `tables-manifest.json` + SHA-256 to auto-update Cantonese & English tables; listens for Service Worker `controllerchange` and silently reloads ONLY when the user has not interacted (`!hasUserInteractedRef && !dirty && !hasTextContent && activeDialog === null`).
    - **Desktop (Windows / macOS):** Works completely offline; NEVER auto-overwrites tables or binaries. On launch, checks both tables and GitHub Releases (`updater.rs`). If updates exist, pops `StartupUpdateModal` (with `立即前往更新中心` / `稍後提醒` / `略過此版本`) ONLY if idle and not skipped, syncs the native `說明(H)` & `工具與檢視(V)` menu labels with `（有新版本）`, and exposes `Ctrl+Shift+U` / `Cmd+Shift+U`.
-8. **Desktop CSP & No-SW Rule:**
-   - [`tauri.conf.json`](./apps/desktop/src-tauri/tauri.conf.json) CSP MUST retain `'unsafe-eval'` in `script-src` so `liblouis.wasm` can instantiate in Windows WebView2 and macOS WKWebView.
+8. **Desktop CSP, No-SW & Release Rules:**
+   - [`tauri.conf.json`](./apps/desktop/src-tauri/tauri.conf.json) CSP MUST retain `'wasm-unsafe-eval' 'unsafe-eval'` in `script-src` so both `liblouis.wasm` and `mathcat.wasm` can instantiate in Windows WebView2 and macOS WKWebView.
    - Desktop Vite builds (`TAURI_ENV_PLATFORM` or `DISABLE_PWA=1` in [`apps/web/vite.config.ts`](./apps/web/vite.config.ts)) MUST NOT emit `sw.js`.
    - Windows installer uses **MSI only** (NSIS `.exe` is intentionally omitted to avoid dual install paths and CSP/SmartScreen issues).
+   - [`.github/workflows/release.yml`](./.github/workflows/release.yml) automatically sets `prerelease: true` for tags containing `-` (e.g. `v0.2.0-beta.1`) so `/releases/latest` is not hijacked, and supports `workflow_dispatch` desktop artifact builds with normalized filenames.
    - Windows `.bxb` file association uses [`wix/file-assoc.wxs`](./apps/desktop/src-tauri/wix/file-assoc.wxs) + [`tauri.windows.conf.json`](./apps/desktop/src-tauri/tauri.windows.conf.json) (non-advertised ASCII ProgID `DimsumBrailleTranscribe.bxb`). macOS `fileAssociations` live in [`tauri.macos.conf.json`](./apps/desktop/src-tauri/tauri.macos.conf.json) and `RunEvent::Opened` in `lib.rs` (kept under `#[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]`).
+9. **UEB Mathematics Braille (`MathCAT v0.7.8` WASM) Rules:**
+   - Do **NOT** create a standalone isolated pure-math base mode. Unambiguous math auto-translates within Cantonese (`C`) and English (`ueb-*`/`us-*`) modes via [`packages/core/src/math/`](./packages/core/src/math/) and `MathCAT v0.7.8` WASM ([`packages/core/assets/mathcat/`](./packages/core/assets/mathcat/)).
+   - Document-level toggle **`數學試卷（算式優先）` (`mathExamMode`, `Alt+5`)** defaults to `false`, persists in `.bxb` `metadata.mathExamMode`, and auto-enables when importing `.docx` files containing equations (Word OMML `<m:oMath>`, MathType / Equation 3.0 OLE MTEF v3/v5, `<w:vertAlign>`, `Symbol` font / `<w:sym>`). When OFF, keyboard `-`, `–`, `/`, `^`, `_` protect non-math text such as `2025-2026`, `男/女`, `3/5`, and `exam_01`.
+   - Left-pane print text uses 做法 C hybrid representation (simple expressions inline; complex fractions/radicals with `\frac`/`√(...)`) and offers an accessible **`MathSymbolModal`** (`Ctrl/Cmd+Shift+M`).
+   - Chinese–Math spacing inserts 1 Braille blank (`⠀`) around math runs adjacent to Chinese text and suppresses the trailing blank before non-spaced Chinese punctuation (`，`, `。`, `；`, `：`, `、` etc.); en-dash `–` inside math translates as UEB minus (`⠐⠤`).
+   - [`scripts/build_manifest.py`](./scripts/build_manifest.py) copies `mathcat.wasm` + `mathcat.mjs` into `apps/web/public/mathcat/` and emits the `"math"` entry in `tables-manifest.json`.
 
 ## 5. Directory Map
 | Path | Purpose |
 | :--- | :--- |
 | `data/sources/` | Primary Cantonese source lexicon (`dimsum_cb_spaces_sorted_fixed.dict.yaml`) & HK ref table (`zh-hk-reference.ctb`) |
-| `scripts/` | Python/Shell/C build pipeline (`build_dict.py`, `build_manifest.py`, `build_liblouis_wasm.sh`, `liblouis_wasm_bridge.c`) |
-| `packages/core/` | `@dimsum/core` — pure TypeScript bidirectional Cantonese + liblouis WASM engine, 40×26 formatter, codecs (`.bxb`, `.brt`, `.brf`, `.brl`, `.docx`, `.rtf`, `.txt`), manifest & SHA-256 helpers |
+| `scripts/` | Python/Shell/C/Rust build pipeline (`build_dict.py`, `build_manifest.py`, `build_liblouis_wasm.sh`, `liblouis_wasm_bridge.c`, `build_mathcat_wasm.sh`, `mathcat-wasm/`) |
+| `packages/core/` | `@dimsum/core` — pure TypeScript bidirectional Cantonese + liblouis WASM + MathCAT v0.7.8 UEB Math WASM engine, 40×26 formatter, codecs (`.bxb`, `.brt`, `.brf`, `.brl`, `.docx` with OMML/MTEF, `.rtf`, `.txt`), manifest & SHA-256 helpers |
 | `apps/web/` | `@dimsum/web` — accessible React + Vite PWA UI shared by both Web (`transcribe.dimsumbrl.work`) and Tauri Desktop |
 | `apps/desktop/` | `@dimsum/desktop` — Tauri v2 Rust backend (async file dialogs, native Win32/AppKit menus, RAW embosser printing, table cache, GitHub update check, WiX/macOS packaging) |
 | `docs/` | `USER_GUIDE.md` (end-user manual) & `HANDOFF.md` (engineering + AI handoff guide) |
-| `.github/workflows/` | `ci.yml`, `deploy-web.yml`, `release.yml`, `check-liblouis-update.yml` |
+| `.github/workflows/` | `ci.yml`, `deploy-web.yml`, `release.yml` (tags with `-` publish as GitHub Pre-release; `workflow_dispatch` uploads test artifacts), `check-liblouis-update.yml` |
 | `infra/translate-redirect/` | Legacy `translate.dimsumbrl.work` 301 redirect Cloudflare Worker |
 
 ## 6. Verification & Build Commands
 Run from repository root:
 ```bash
+# 0. (Only when updating MathCAT Rust/WASM wrapper; requires wasm32-unknown-unknown target)
+pnpm build:mathcat
+
 # 1. Rebuild & verify Cantonese dictionary + tables manifest (set PYTHONUTF8=1 on Windows/non-UTF8 locales)
 PYTHONUTF8=1 python3 scripts/build_dict.py --verify
 PYTHONUTF8=1 python3 scripts/build_manifest.py

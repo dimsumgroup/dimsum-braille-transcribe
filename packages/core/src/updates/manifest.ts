@@ -38,11 +38,23 @@ export interface EnglishTableManifestEntry {
   upstream: string;
 }
 
+export interface MathEngineManifestEntry {
+  id: string;
+  name: string;
+  version: string;
+  wasmUrl: string;
+  wasmSizeBytes: number;
+  wasmSha256: string;
+  license: string;
+  upstream: string;
+}
+
 export interface TablesManifest {
   schemaVersion: 1;
   generatedAt: string;
   cantonese: CantoneseTableManifestEntry;
   english: EnglishTableManifestEntry;
+  math?: MathEngineManifestEntry;
 }
 
 export interface TableUpdateCheckResult {

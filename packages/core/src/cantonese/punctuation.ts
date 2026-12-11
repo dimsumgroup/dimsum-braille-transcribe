@@ -35,6 +35,7 @@ export const CANTONESE_PUNCTUATION: Record<string, PunctRule> = {
   '﹗': { ascii: '!', spaceAfter: true },
   '：': { ascii: '3', spaceAfter: true },
   '﹕': { ascii: '3', spaceAfter: true },
+  '︰': { ascii: '3', spaceAfter: true },
   '；': { ascii: '5', spaceAfter: true },
   '﹔': { ascii: '5', spaceAfter: true },
 
@@ -87,12 +88,9 @@ export const CANTONESE_PUNCTUATION: Record<string, PunctRule> = {
   '○': { ascii: '_o' },
   '～': { ascii: '-' },
 
-  // Full-width math, currency & common symbols (from zh-hk.ctb reference)
+  // Full-width punctuation, currency & common symbols (math symbols route via MathCAT UEB Math)
   '＋': { ascii: ';6' },
   '＝': { ascii: ';7' },
-  '×': { ascii: ';8' },
-  '÷': { ascii: ';4' },
-  '±': { ascii: ';6-' },
   '％': { ascii: '3p' },
   '＄': { ascii: ';$' },
   '＃': { ascii: ';#' },
@@ -102,7 +100,6 @@ export const CANTONESE_PUNCTUATION: Record<string, PunctRule> = {
   '＜': { ascii: ';<' },
   '＞': { ascii: ';>' },
   '｜': { ascii: '_l' },
-  '°': { ascii: '0' },
   '℃': { ascii: '0,c' },
   '℉': { ascii: '0,f' },
   '§': { ascii: '99' },
@@ -112,13 +109,6 @@ export const CANTONESE_PUNCTUATION: Record<string, PunctRule> = {
   '￠': { ascii: ';cent' },
   '￡': { ascii: ';pound' },
   '￥': { ascii: ';yen' },
-
-  // Greek letters (zh-hk.ctb)
-  'α': { ascii: '_a' },
-  'β': { ascii: '.b' },
-  'θ': { ascii: '.a' },
-  'π': { ascii: ';pie' },
-  'Ω': { ascii: '_o' },
 
   // Roman numerals (zh-hk.ctb)
   'Ⅰ': { ascii: ';,i' },

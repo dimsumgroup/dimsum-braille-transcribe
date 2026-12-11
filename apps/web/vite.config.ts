@@ -15,7 +15,13 @@ export default defineConfig({
       ? [
           VitePWA({
             registerType: 'autoUpdate',
-            includeAssets: ['tables-manifest.json', 'liblouis/liblouis.wasm', 'liblouis/liblouis.mjs'],
+            includeAssets: [
+              'tables-manifest.json',
+              'liblouis/liblouis.wasm',
+              'liblouis/liblouis.mjs',
+              'mathcat/mathcat.wasm',
+              'mathcat/mathcat.mjs',
+            ],
       manifest: {
         name: 'Dimsum Braille Transcribe - 點心點譯工具',
         short_name: '點心點譯',

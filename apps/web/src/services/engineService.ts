@@ -2,19 +2,21 @@
  * Dimsum Braille Engine Service — manages runtime lifecycle of:
  *  - CantoneseDictionary (235,172 entries + user/document custom dicts)
  *  - LiblouisEngine (official v3.40.0 WASM + hot-reloadable English tables)
- *  - MixedBrailleTranslator (bidirectional Chinese + English)
+ *  - MathCatEngine (DAISY MathCAT v0.7.8 WASM for UEB Technical Math Braille)
+ *  - MixedBrailleTranslator (bidirectional Chinese + English + UEB Math)
  *  - Multi-format file importer (.bxb, .brt, .brf, .txt, .docx, .rtf) & .bxb saver
  */
 
 import {
   CantoneseDictionary,
   LiblouisEngine,
+  MathCatEngine,
   MixedBrailleTranslator,
   createDefaultLayout,
   decodeBxb,
   decodeTextBytes,
-  extractParagraphsFromDocx,
   extractParagraphsFromRtf,
+  extractRichDocx,
   importBrf,
   importBrt,
   lookupReverseCandidates,
@@ -24,6 +26,7 @@ import {
   type CustomDictEntry,
   type EnglishBrailleMode,
   type LiblouisModuleFactory,
+  type MathCatModuleFactory,
   type Paragraph,
   type ReverseCandidate,
 } from '@dimsum/core';
@@ -42,6 +45,7 @@ const USER_DICT_KEY = 'dimsum_user_custom_dict_v1';
 export interface EngineBootResult {
   versions: InstalledTableVersions;
   liblouisWasmVersion: string;
+  mathCatVersion: string;
   dictEntryCount: number;
   autoUpdatedTables: string[];
 }
@@ -49,6 +53,7 @@ export interface EngineBootResult {
 export class BrailleEngineService {
   readonly dict = new CantoneseDictionary();
   readonly louis = new LiblouisEngine();
+  readonly math = new MathCatEngine();
   readonly translator: MixedBrailleTranslator;
 
   private ready = false;
@@ -56,7 +61,7 @@ export class BrailleEngineService {
   private installedVersions: InstalledTableVersions | null = null;
 
   constructor() {
-    this.translator = new MixedBrailleTranslator(this.dict, this.louis);
+    this.translator = new MixedBrailleTranslator(this.dict, this.louis, this.math);
   }
 
   get isReady(): boolean {
@@ -67,7 +72,7 @@ export class BrailleEngineService {
     return this.installedVersions;
   }
 
-  /** Initialize dictionary + liblouis WASM + user custom dictionary. */
+  /** Initialize dictionary + liblouis WASM + MathCAT UEB Math WASM + user custom dictionary. */
   async initialize(): Promise<EngineBootResult> {
     if (this.initPromise) return this.initPromise;
     this.initPromise = this.doInitialize();
@@ -75,13 +80,17 @@ export class BrailleEngineService {
   }
 
   private async doInitialize(): Promise<EngineBootResult> {
-    const [{ cantoneseBytes, englishBytes, versions }, wasmBinary] = await Promise.all([
-      loadInitialTables(),
-      fetch(resolveLocalAssetUrl('liblouis/liblouis.wasm')).then(async (r) => {
-        if (!r.ok) throw new Error(`無法載入 liblouis.wasm (${r.status})`);
-        return new Uint8Array(await r.arrayBuffer());
-      }),
-    ]);
+    const [{ cantoneseBytes, englishBytes, versions }, wasmBinary, mathWasmBinary] =
+      await Promise.all([
+        loadInitialTables(),
+        fetch(resolveLocalAssetUrl('liblouis/liblouis.wasm')).then(async (r) => {
+          if (!r.ok) throw new Error(`無法載入 liblouis.wasm (${r.status})`);
+          return new Uint8Array(await r.arrayBuffer());
+        }),
+        fetch(resolveLocalAssetUrl('mathcat/mathcat.wasm'))
+          .then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null))
+          .catch(() => null),
+      ]);
 
     // Load Emscripten ES module dynamically from public/liblouis/liblouis.mjs
     const mjsUrl = resolveLocalAssetUrl('liblouis/liblouis.mjs');
@@ -90,6 +99,19 @@ export class BrailleEngineService {
     await this.louis.init(mod.default, { wasmBinary });
     this.louis.mountTablesFromBytes(englishBytes);
     this.dict.loadFromBytes(cantoneseBytes);
+
+    // Load DAISY MathCAT UEB Math WASM (non-fatal fallback so Cantonese/English always boot)
+    if (mathWasmBinary) {
+      try {
+        const mathMjsUrl = resolveLocalAssetUrl('mathcat/mathcat.mjs');
+        const mathMod = (await import(/* @vite-ignore */ mathMjsUrl)) as {
+          default: MathCatModuleFactory;
+        };
+        await this.math.init(mathMod.default, { wasmBinary: mathWasmBinary });
+      } catch {
+        // Fallback: literary translation continues cleanly
+      }
+    }
 
     // Load persisted user custom dictionary (always independent of table updates)
     const userCustom = this.loadUserCustomDict();
@@ -114,6 +136,7 @@ export class BrailleEngineService {
     return {
       versions: this.installedVersions!,
       liblouisWasmVersion: this.louis.getVersion(),
+      mathCatVersion: this.math.getVersion(),
       dictEntryCount: this.dict.getStats().entryCount,
       autoUpdatedTables,
     };
@@ -222,13 +245,14 @@ export class BrailleEngineService {
     this.dict.setDocumentCustomEntries(entries);
   }
 
-  // --- Unified file importer (.bxb, .brt, .brf, .brl, .txt, .docx, .rtf) ---
+  // --- Unified file importer (.bxb, .brt, .brf, .txt, .docx, .rtf) ---
 
   importFileBytes(
     bytes: Uint8Array,
     filename: string,
     mode: BrailleMode,
     englishSubMode: EnglishBrailleMode,
+    mathExamMode = false,
   ): { doc: BxbDocument; notice: string } {
     const ext = filename.split('.').pop()?.toLowerCase() ?? '';
 
@@ -254,7 +278,6 @@ export class BrailleEngineService {
 
     if (ext === 'brf' || ext === 'brl') {
       const rawDoc = importBrf(bytes, filename, mode);
-      // Automatically back-translate imported Braille lines so both panes are populated
       const translatedParagraphs: Paragraph[] = rawDoc.paragraphs.map((p) => {
         const lineBrl = p.phrases.map((ph) => ph.braille).join('');
         if (!lineBrl.trim()) return p;
@@ -270,14 +293,29 @@ export class BrailleEngineService {
     }
 
     if (ext === 'docx') {
-      const imported = extractParagraphsFromDocx(bytes);
-      const paragraphs: Paragraph[] = imported.map((item) => ({
+      const extracted = extractRichDocx(bytes);
+      const effectiveMathExamMode = extracted.mathCount > 0 ? true : mathExamMode;
+      const paragraphs: Paragraph[] = extracted.paragraphs.map((item) => ({
         id: nextId('p'),
         align: item.align,
         pageBreakBefore: item.pageBreakBefore,
-        phrases: this.translator.translateParagraphForward(item.text, { mode, englishSubMode }),
+        phrases: this.translator.translateRichParagraphForward(item.segments, {
+          mode,
+          englishSubMode,
+          mathExamMode: effectiveMathExamMode,
+        }),
       }));
       const now = new Date().toISOString();
+      const equationTotal = extracted.ommlCount + extracted.mathtypeCount;
+      const detailParts: string[] = [`共 ${paragraphs.length} 段`];
+      if (equationTotal > 0) {
+        detailParts.push(`已轉譯 ${equationTotal} 條方程式（UEB 數學點字）並自動開啟數學試卷模式`);
+      } else if (extracted.mathCount > 0) {
+        detailParts.push('已偵測數學格式並自動開啟數學試卷模式');
+      }
+      if (extracted.diagramCount > 0) {
+        detailParts.push(`另含 ${extracted.diagramCount} 幅圖片或圖形（需配合觸覺圖）`);
+      }
       return {
         doc: {
           schemaVersion: 1,
@@ -290,12 +328,13 @@ export class BrailleEngineService {
             defaultMode: mode,
             englishSubMode,
             importedFrom: 'docx',
+            mathExamMode: effectiveMathExamMode || undefined,
           },
           layout: createDefaultLayout(),
           paragraphs,
           customDict: [],
         },
-        notice: `已匯入 Word 文件 ${filename}（共 ${paragraphs.length} 段）`,
+        notice: `已匯入 Word 文件 ${filename}（${detailParts.join('；')}）`,
       };
     }
 
@@ -305,7 +344,11 @@ export class BrailleEngineService {
         id: nextId('p'),
         align: item.align,
         pageBreakBefore: item.pageBreakBefore,
-        phrases: this.translator.translateParagraphForward(item.text, { mode, englishSubMode }),
+        phrases: this.translator.translateParagraphForward(item.text, {
+          mode,
+          englishSubMode,
+          mathExamMode,
+        }),
       }));
       const now = new Date().toISOString();
       return {
@@ -320,6 +363,7 @@ export class BrailleEngineService {
             defaultMode: mode,
             englishSubMode,
             importedFrom: 'rtf',
+            mathExamMode: mathExamMode || undefined,
           },
           layout: createDefaultLayout(),
           paragraphs,
@@ -337,7 +381,7 @@ export class BrailleEngineService {
       align: 'left',
       phrases: decoded.isBraille
         ? this.translator.translateParagraphReverse(line, { mode, englishSubMode })
-        : this.translator.translateParagraphForward(line, { mode, englishSubMode }),
+        : this.translator.translateParagraphForward(line, { mode, englishSubMode, mathExamMode }),
     }));
     const now = new Date().toISOString();
     return {
@@ -352,6 +396,7 @@ export class BrailleEngineService {
           defaultMode: mode,
           englishSubMode,
           importedFrom: 'txt',
+          mathExamMode: mathExamMode || undefined,
         },
         layout: createDefaultLayout(),
         paragraphs,

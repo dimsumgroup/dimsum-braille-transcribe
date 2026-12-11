@@ -1,0 +1,10 @@
+{
+  "id": "mathcat-ueb-math",
+  "name": "DAISY MathCAT UEB 數學點字引擎",
+  "version": "0.7.8",
+  "builtAt": "2026-12-11T14:57:40Z",
+  "wasmSizeBytes": 2401633,
+  "wasmSha256": "385dd812d05bfc909606d9b8efff34bd9d2630511f3d5234e88a9cea2f787994",
+  "license": "MIT",
+  "upstream": "https://github.com/NSoiffer/MathCAT"
+}

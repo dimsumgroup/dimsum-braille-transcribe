@@ -15,6 +15,7 @@ Read this file together with [`docs/HANDOFF.md`](./docs/HANDOFF.md) before modif
 Whenever you change architecture, GitHub Actions workflows, file formats, keyboard shortcuts, update behavior, punctuation rules, or versioned assets:
 1. **Update both `AGENTS.md` and `docs/HANDOFF.md` in the same commit/PR.**
 2. If the change affects user-facing behavior or shortcuts, also update [`docs/USER_GUIDE.md`](./docs/USER_GUIDE.md) and `HelpModal` inside [`apps/web/src/components/Dialogs.tsx`](./apps/web/src/components/Dialogs.tsx).
+3. If the change affects **UEB Math Braille, LaTeX delimiters/environments, currency protection rules, `.docx`/`.tex`/`.md` math import, `MathSymbolModal`, or `mathExamMode`**, you MUST update BOTH [`docs/MATH_GUIDE.md`](./docs/MATH_GUIDE.md) AND [`apps/web/src/components/MathGuideContent.tsx`](./apps/web/src/components/MathGuideContent.tsx) (the `數學與 LaTeX 指南` tab in `HelpModal`) in the same commit/PR, and verify any added/modified Braille examples verbatim against the real engine (`@dimsum/core`).
 
 ## 3. Strict Forbidden Wording & Branding Rules
 Check every user-facing UI string, help modal, documentation file, and release note against these rules:

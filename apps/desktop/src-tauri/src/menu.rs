@@ -152,6 +152,7 @@ pub fn build_native_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R
     // 6. 說明 (Help)
     let help_menu = SubmenuBuilder::new(app, lbl_help)
         .item(&m(app, "help:guide", "使用者說明文件…", Some("F1"))?)
+        .item(&m(app, "help:math-guide", "數學與 LaTeX 使用指南…", None)?)
         .item(&m(app, "help:shortcuts", "快捷鍵一覽表…", None)?)
         .separator()
         .item(&m(app, "help:speak-page", "語音報讀目前頁碼 (Alt+Shift+P)", None)?)

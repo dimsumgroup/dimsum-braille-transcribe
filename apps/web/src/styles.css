@@ -737,6 +737,26 @@ body,
   background: var(--surface-alt);
 }
 
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.math-guide-table {
+  font-size: 13px;
+}
+
+.math-guide-table th,
+.math-guide-table td {
+  vertical-align: top;
+}
+
+.math-guide-mono {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .card-box {
   border: 1px solid var(--border);
   border-radius: 8px;

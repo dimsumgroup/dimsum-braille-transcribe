@@ -28,6 +28,7 @@ import {
   type PrinterInfo,
 } from '../services/platform';
 import type { InstalledTableVersions } from '../services/tableStore';
+import { MathGuideContent } from './MathGuideContent';
 
 interface ModalProps {
   title: string;
@@ -1109,7 +1110,7 @@ export function UpdatesModal({
 /* ==================== 8. User Manual & Keyboard Shortcuts (F1) ==================== */
 
 interface HelpModalProps {
-  initialTab?: 'guide' | 'shortcuts';
+  initialTab?: 'guide' | 'math' | 'shortcuts';
   onOpenAbout?: () => void;
   onClose: () => void;
 }
@@ -1119,7 +1120,11 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
   const desktop = isTauriDesktop();
   const mod = mac ? 'Cmd' : 'Ctrl';
   const alt = mac ? 'Option' : 'Alt';
-  const [tab, setTab] = useState<'guide' | 'shortcuts'>(initialTab);
+  const [tab, setTab] = useState<'guide' | 'math' | 'shortcuts'>(initialTab);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   const shortcutSections: Array<{ title: string; rows: Array<[string, string]> }> = [
     {
@@ -1198,6 +1203,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
         `按 ${alt}+5（或點擊工具列「數學試卷」按鈕）可開關「數學試卷（算式優先）」模式：開啟後直接貼上或輸入純鍵盤算式（例如 -2x^2 - 5x + k、7/12、log_9(x)）亦會優先按 UEB 數學規則轉譯，匯入含方程式的 .docx 時亦會自動開啟；關閉時則將 2025-2026、男/女、3/5 等一般文書內容維持正常文字點字。`,
         '支援 LaTeX 算式：用 $...$、$$...$$、\\(...\\)、\\[...\\] 或 \\begin{cases}...\\end{cases} 等環境包住的內容，會直接轉譯為 UEB 數學點字（支援分數、根式、上下標、積分、求和、矩陣、聯立方程、集合與希臘字母等），並且不受「數學試卷」開關影響。港元金額如 $50、HK$100 不會被誤當算式；如需強制寫成普通 $，可輸入 \\$。算式括號內暫不可夾雜中文，中文請寫在算式外面。',
         `按 ${mod}+Shift+M 可開啟「數學符號與公式插入面板」，無障礙鍵盤操作即可分類插入常用算術、分式、次方根號、幾何與希臘字母，無須死記輸入語法。`,
+        '完整規則（含三種輸入途徑、港元金額保護原則、中數混排空格、實戰雙照範例表及常見問題排解），請切換至上方「數學與 LaTeX 指南」分頁查閱。',
       ],
     },
     {
@@ -1284,6 +1290,15 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
         <button
           type="button"
           role="tab"
+          aria-selected={tab === 'math'}
+          className={`btn ${tab === 'math' ? 'btn-primary' : ''}`}
+          onClick={() => setTab('math')}
+        >
+          數學與 LaTeX 指南
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === 'shortcuts'}
           className={`btn ${tab === 'shortcuts' ? 'btn-primary' : ''}`}
           onClick={() => setTab('shortcuts')}
@@ -1316,6 +1331,8 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
             </section>
           ))}
         </div>
+      ) : tab === 'math' ? (
+        <MathGuideContent mod={mod} alt={alt} />
       ) : (
         <div role="document" tabIndex={0} aria-label="快捷鍵一覽表內容">
           {shortcutSections.map((sec) => (
@@ -1698,10 +1715,11 @@ const MATH_SYMBOL_CATEGORIES: Array<{
 
 interface MathSymbolModalProps {
   onInsert: (snippet: string, label: string, selectPlaceholder?: string) => void;
+  onOpenMathGuide?: () => void;
   onClose: () => void;
 }
 
-export function MathSymbolModal({ onInsert, onClose }: MathSymbolModalProps) {
+export function MathSymbolModal({ onInsert, onOpenMathGuide, onClose }: MathSymbolModalProps) {
   const mac = isMacPlatform();
   const [tab, setTab] = useState<MathCategoryId>('basic');
   const activeGroup = MATH_SYMBOL_CATEGORIES.find((c) => c.id === tab) ?? MATH_SYMBOL_CATEGORIES[0]!;
@@ -1711,9 +1729,16 @@ export function MathSymbolModal({ onInsert, onClose }: MathSymbolModalProps) {
       title={`插入 UEB 數學符號與公式（${mac ? 'Cmd+Shift+M' : 'Ctrl+Shift+M'}）`}
       onClose={onClose}
       footer={
-        <button type="button" className="btn" onClick={onClose}>
-          關閉
-        </button>
+        <>
+          {onOpenMathGuide && (
+            <button type="button" className="btn" onClick={onOpenMathGuide}>
+              查看數學與 LaTeX 指南
+            </button>
+          )}
+          <button type="button" className="btn btn-primary" onClick={onClose}>
+            關閉
+          </button>
+        </>
       }
     >
       <div className="tab-row" role="tablist" aria-label="數學符號分類">

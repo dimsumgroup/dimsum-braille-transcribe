@@ -95,6 +95,7 @@ type ActiveDialog =
   | 'updates'
   | 'startupUpdate'
   | 'help'
+  | 'mathGuide'
   | 'shortcuts'
   | 'about'
   | 'unsaved';
@@ -1956,6 +1957,7 @@ export function App() {
         label: '說明(H)',
         items: [
           { id: 'guide', label: '使用者說明文件…', shortcut: 'F1', onSelect: () => setActiveDialog('help') },
+          { id: 'mathGuide', label: '數學與 LaTeX 使用指南…', onSelect: () => setActiveDialog('mathGuide') },
           { id: 'shortcuts', label: '快捷鍵一覽表…', onSelect: () => setActiveDialog('shortcuts') },
           { id: 'sep1', label: '', separator: true },
           {
@@ -2204,6 +2206,9 @@ export function App() {
           break;
         case 'help:guide':
           setActiveDialog('help');
+          break;
+        case 'help:math-guide':
+          setActiveDialog('mathGuide');
           break;
         case 'help:shortcuts':
           setActiveDialog('shortcuts');
@@ -2940,9 +2945,15 @@ export function App() {
         />
       )}
 
-      {(activeDialog === 'help' || activeDialog === 'shortcuts') && (
+      {(activeDialog === 'help' || activeDialog === 'mathGuide' || activeDialog === 'shortcuts') && (
         <HelpModal
-          initialTab={activeDialog === 'shortcuts' ? 'shortcuts' : 'guide'}
+          initialTab={
+            activeDialog === 'shortcuts'
+              ? 'shortcuts'
+              : activeDialog === 'mathGuide'
+                ? 'math'
+                : 'guide'
+          }
           onOpenAbout={() => setActiveDialog('about')}
           onClose={() => setActiveDialog(null)}
         />
@@ -2951,6 +2962,7 @@ export function App() {
       {activeDialog === 'mathSymbols' && (
         <MathSymbolModal
           onInsert={handleInsertMathSnippet}
+          onOpenMathGuide={() => setActiveDialog('mathGuide')}
           onClose={() => setActiveDialog(null)}
         />
       )}

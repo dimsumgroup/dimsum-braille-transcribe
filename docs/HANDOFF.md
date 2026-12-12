@@ -76,7 +76,8 @@
 ### 2.3 `apps/web/`（`@dimsum/web` — 網頁 PWA 與桌面共用的 React 前端）
 - [`src/App.tsx`](../apps/web/src/App.tsx)：核心工作台狀態機、雙視窗編輯同步、CJK IME 組字保護（`isTextComposingRef`／`localTextDraft`）、點字區輸入過濾、Word `<m:oMath>` HTML 剪貼簿貼上與全域快捷鍵（含 `Alt+5` `mathExamMode` 與 `Ctrl/Cmd+Shift+M`）、開檔／存檔與未儲存確認、桌面更新視窗與 PWA 自動靜默重載控制。
 - [`src/components/MenuBar.tsx`](../apps/web/src/components/MenuBar.tsx)：網頁版無障礙下拉選單列（桌面版則使用系統原生選單列）。
-- [`src/components/Dialogs.tsx`](../apps/web/src/components/Dialogs.tsx)：所有無障礙彈出視窗（手動翻譯、自訂詞庫、插入數學符號與公式 `MathSymbolModal`、尋找／取代、跳至頁行欄、版面設定、列印預覽、字表與程式更新中心、啟動更新通知、未儲存變更提醒、使用者說明、關於與版權）。
+- [`src/components/Dialogs.tsx`](../apps/web/src/components/Dialogs.tsx)：所有無障礙彈出視窗（手動翻譯、自訂詞庫、插入數學符號與公式 `MathSymbolModal`（附一鍵開啟指南按鈕）、尋找／取代、跳至頁行欄、版面設定、列印預覽、字表與程式更新中心、啟動更新通知、未儲存變更提醒、使用者說明 `HelpModal`（含「完整使用者說明文件／數學與 LaTeX 指南／快捷鍵一覽表」三分頁）、關於與版權）。
+- [`src/components/MathGuideContent.tsx`](../apps/web/src/components/MathGuideContent.tsx)：程式內建離線「數學與 LaTeX 指南」分頁內容（與 [`docs/MATH_GUIDE.md`](./MATH_GUIDE.md) 保持雙向同步，所有 Unicode／ASCII 點字範例須經實機 `@dimsum/core` 引擎驗證）。
 - [`src/hooks/usePerkinsInput.ts`](../apps/web/src/hooks/usePerkinsInput.ts)：Perkins 六鍵並擊輸入法（`F D S J K L + Space`）狀態機與測試。
 - [`src/services/engineService.ts`](../apps/web/src/services/engineService.ts)：管理字典、`liblouis` 與 `MathCatEngine` 初始化、各格式檔案匯入（`.docx` 自動偵測公式並開啟 `mathExamMode`，同時同步 `.bxb` 標題），以及線上套用／還原字表更新。
 - [`src/services/platform.ts`](../apps/web/src/services/platform.ts)：跨平台適配層（封裝 Tauri `invoke`、瀏覽器 File System Access API 原位存檔與檔名追蹤、傳統下載後備機制與更新略過簽章存取）。
@@ -87,7 +88,7 @@
 - `src-tauri/src/`
   - [`main.rs`](../apps/desktop/src-tauri/src/main.rs)：Windows／macOS 可執行檔進入點。
   - [`lib.rs`](../apps/desktop/src-tauri/src/lib.rs)：Tauri 核心指令，含非同步無阻塞開啟／儲存對話框（`open_document_file`／`save_binary_file`）、自動補齊 `.bxb` 副檔名（`ensure_single_extension`）、未儲存視窗關閉攔截（`AppCloseState`）、雙擊關聯檔案載入（CLI 參數與 macOS `RunEvent::Opened`），以及選單更新標記命令。
-  - [`menu.rs`](../apps/desktop/src-tauri/src/menu.rs)：建置 Windows／macOS 原生選單列（含「插入數學符號與公式（UEB）…」`CmdOrCtrl+Shift+M` 及「數學試卷（算式優先）」`Alt+5`）、Windows `WM_SYSCOMMAND SC_KEYMENU` 原生選單喚起，以及動態更新「（有新版本）」文字（`set_updates_menu_badge`）。
+  - [`menu.rs`](../apps/desktop/src-tauri/src/menu.rs)：建置 Windows／macOS 原生選單列（含「插入數學符號與公式（UEB）…」`CmdOrCtrl+Shift+M`、「數學試卷（算式優先）」`Alt+5` 及「說明(H) → 數學與 LaTeX 使用指南…」`help:math-guide`）、Windows `WM_SYSCOMMAND SC_KEYMENU` 原生選單喚起，以及動態更新「（有新版本）」文字（`set_updates_menu_badge`）。
   - [`printer.rs`](../apps/desktop/src-tauri/src/printer.rs)：列出系統打印機並透過 Windows Win32 `winspool.drv` 或 macOS CUPS `lp -o raw` 直接傳送 `.brf` 點字碼。
   - [`storage.rs`](../apps/desktop/src-tauri/src/storage.rs)：桌面版更新字表本機快取原子寫入與還原出廠字表。
   - [`updater.rs`](../apps/desktop/src-tauri/src/updater.rs)：向 GitHub Releases API 查詢最新桌面版版本並比對語意化版本。

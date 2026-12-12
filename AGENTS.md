@@ -72,7 +72,7 @@ Check every user-facing UI string, help modal, documentation file, and release n
 | `packages/core/` | `@dimsum/core` — pure TypeScript bidirectional Cantonese + liblouis WASM + MathCAT v0.7.8 UEB Math WASM engine, 40×26 formatter, codecs (`.bxb`, `.brt`, `.brf`, `.brl`, `.docx` with OMML/MTEF, `.rtf`, `.tex`/`.md` import, `.txt`), manifest & SHA-256 helpers |
 | `apps/web/` | `@dimsum/web` — accessible React + Vite PWA UI shared by both Web (`transcribe.dimsumbrl.work`) and Tauri Desktop |
 | `apps/desktop/` | `@dimsum/desktop` — Tauri v2 Rust backend (async file dialogs, native Win32/AppKit menus, RAW embosser printing, table cache, GitHub update check, WiX/macOS packaging) |
-| `docs/` | `USER_GUIDE.md` (end-user manual) & `HANDOFF.md` (engineering + AI handoff guide) |
+| `docs/` | `USER_GUIDE.md` (end-user manual), `MATH_GUIDE.md` (UEB math Braille & LaTeX guide), & `HANDOFF.md` (engineering + AI handoff guide) |
 | `.github/workflows/` | `ci.yml`, `deploy-web.yml`, `deploy-beta-web.yml`, `release.yml` (tags with `-` publish as GitHub Pre-release; `workflow_dispatch` uploads test artifacts), `check-liblouis-update.yml` |
 | `infra/translate-redirect/` | Legacy `translate.dimsumbrl.work` 301 redirect Cloudflare Worker |
 

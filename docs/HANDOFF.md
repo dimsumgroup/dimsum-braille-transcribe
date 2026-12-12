@@ -64,7 +64,7 @@
   - [`bxb.ts`](../packages/core/src/codecs/bxb.ts)：點心點譯專屬專案檔（`.bxb`）讀寫編解碼器。
   - [`brt.ts`](../packages/core/src/codecs/brt.ts)：相容讀取 `.brt` 檔案（僅供匯入，儲存時一律轉存 `.bxb`）。
   - [`brf.ts`](../packages/core/src/codecs/brf.ts)：格式化點字（`.brf`）與 Unicode 點字（`.brl`）編解碼器。
-  - [`docx.ts`](../packages/core/src/codecs/docx.ts)、[`rtf.ts`](../packages/core/src/codecs/rtf.ts)、[`txt.ts`](../packages/core/src/codecs/txt.ts)：匯入 `.docx`（`extractRichDocx` 支援 Word OMML、MathType MTEF OLE、`<w:vertAlign>` 上下標、`Symbol` 字型及圖片計數）、`.rtf` 與多種編碼純文字 `.txt`，以及匯出純文字。
+  - [`docx.ts`](../packages/core/src/codecs/docx.ts)、[`rtf.ts`](../packages/core/src/codecs/rtf.ts)、[`tex.ts`](../packages/core/src/codecs/tex.ts)、[`txt.ts`](../packages/core/src/codecs/txt.ts)：匯入 `.docx`（`extractRichDocx` 支援 Word OMML、MathType MTEF OLE、`<w:vertAlign>` 上下標、`Symbol` 字型及圖片計數）、`.rtf`、`.tex`／`.md` 與多種編碼純文字 `.txt`，以及匯出純文字。使用者數學操作教學與實例總表見 [`docs/MATH_GUIDE.md`](./MATH_GUIDE.md)。
 - `src/updates/`
   - [`manifest.ts`](../packages/core/src/updates/manifest.ts)：比對遠端 `tables-manifest.json` 版本號與 WebCrypto SHA-256 校驗碼驗證（含選用 `"math"` 引擎欄位）。
 - `assets/` 與 `tests/`

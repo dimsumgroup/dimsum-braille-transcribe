@@ -53,6 +53,7 @@
   - [`ommlToMathml.ts`](../packages/core/src/math/ommlToMathml.ts)：Microsoft Word OMML（`<m:oMath>` / `<m:oMathPara>`）轉 MathML 與做法 C 可讀算式文字轉換器。
   - [`mtefToMathml.ts`](../packages/core/src/math/mtefToMathml.ts)：純 TypeScript OLE2 / CFB `Equation Native` 萃取器與 MathType / Equation 3.0（MTEF v3 & v5）二進位解析器。
   - [`linearMathToMathml.ts`](../packages/core/src/math/linearMathToMathml.ts)：將左欄做法 C 線性算式（`\frac`、`\sqrt`、`√(...)`、`^`、`_`、`–` 減號、單位與三角／對數）解析為 MathML。
+  - [`latex.ts`](../packages/core/src/math/latex.ts)：`findLatexSpans()` 找出 `$...$`／`$$...$$`／`\(...\)`／`\[...\]`／數學環境（`cases`、`pmatrix`、`align` 等）並以 Pandoc 規則保護 `$50`、`HK$100`、`US$20`、`\$`；`latexToMathml()` 以 **Temml v0.14.1（MIT）** 轉標準 MathML 交 MathCAT；`needsTemml()` 判斷未包定界符的進階指令（`\int`、`\sum`、`\begin{...}`）。包含中文的定界範圍不視為 LaTeX。
   - [`mathDetector.ts`](../packages/core/src/math/mathDetector.ts)：在廣東話／英文模式下分段辨識數學算式、區分日常模式與 `mathExamMode`（保護日期、比數與識別字）、保留題號標籤並確保原始文字無損不變。
 - `src/translator/`
   - [`mixedTranslator.ts`](../packages/core/src/translator/mixedTranslator.ts)：中英數混排分段協調器，自動分流中文交粵語引擎、英數交 `liblouis`、數學交 `MathCAT`，管理中數前後空格、鎖定詞元與手動選取保護。
@@ -192,6 +193,7 @@
    - 讀屏使用者進入程式後即在焦點模式編輯區操作，因此不應依賴頁首橫幅。桌面版採「未開始輸入時彈出 `StartupUpdateModal` + 原生選單 `（有新版本）` 標記 + `Ctrl+Shift+U`／`Alt+H`」；網頁版則於未輸入狀態下背景自動套用新版 PWA 與字庫。
 8. **UEB 數學點字與 `MathCAT` WASM 引擎**：
    - `scripts/mathcat-wasm/` 將 `mathcat v0.7.8` 編譯為單獨 `mathcat.wasm`，由 [`mathcat.mjs`](../packages/core/assets/mathcat/mathcat.mjs) 載入；為相容傳遞依賴 `zip` → `getrandom/wasm_js` 的編譯匯入表，[`mathcat.mjs`](../packages/core/assets/mathcat/mathcat.mjs) 保留無副作用的 `__wbindgen_placeholder__` 與 `__wbindgen_externref_xform__` 空殼定義。
+   - **LaTeX 支援**：定界 LaTeX 屬明確算式，不受 `mathExamMode` 影響，`ClassifiedRun.latex` 帶 TeX 原文、`text` 保持逐字不變；簡單 `\frac`／`\sqrt`／`^`／`_` 繼續走經老師核對的線性解析器，不改動原有 15 個樣本輸出。`.tex` / `.md` 匯入見 [`codecs/tex.ts`](../packages/core/src/codecs/tex.ts)（只抽取文字，不展開 `\newcommand`）。
    - **不另立獨立數學基底模式**：所有算式均於目前模式（廣東話／UEB／US）內自動識別轉譯，另設「數學試卷（算式優先）」文件切換（`Alt+5`，存入 `.bxb` `metadata.mathExamMode`），開啟後才將 `-`/`–`、`/`、`^`、`_` 視為數學算式，平時則保護日期（`2025-2026`）、比數（`3/5`）、檔案識別字等不被誤譯。
 
 ---

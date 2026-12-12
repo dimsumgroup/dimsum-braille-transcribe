@@ -1153,7 +1153,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
     {
       title: '排版與檔案操作',
       rows: [
-        [`${mod}+N / O / S`, '開新檔案 / 開啟舊檔 (.bxb/.brt/.brf/.brl/.txt/.docx/.rtf) / 儲存 .bxb'],
+        [`${mod}+N / O / S`, '開新檔案 / 開啟舊檔 (.bxb/.brt/.brf/.brl/.txt/.docx/.rtf/.tex/.md) / 儲存 .bxb'],
         [`${mod}+Shift+S`, '另存新 .bxb 專案檔'],
         [`${mod}+P`, '列印預覽 / 點字打印機 RAW 直印 / 匯出格式化點字 (.brf)'],
         [`${mod}+L / E / R`, '段落靠左 / 置中 / 靠右對齊'],
@@ -1196,6 +1196,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
       items: [
         '內建 DAISY MathCAT UEB 數學點字引擎（支援離線運作）。無需切換獨立純數學模式：在廣東話或英文模式下，匯入 Word (.docx) 內置方程式 (OMML)、MathType／Equation 3.0 物件、Word 上下標、Symbol 字體符號，或輸入專屬數學符號（如 ×、÷、±、≠、≤、≥、∠、△、⊥、≅、°、²、√(x)、\\frac{分子}{分母}）均會自動轉譯為 UEB 數學點字，並於中文前後自動補齊空格。',
         `按 ${alt}+5（或點擊工具列「數學試卷」按鈕）可開關「數學試卷（算式優先）」模式：開啟後直接貼上或輸入純鍵盤算式（例如 -2x^2 - 5x + k、7/12、log_9(x)）亦會優先按 UEB 數學規則轉譯，匯入含方程式的 .docx 時亦會自動開啟；關閉時則將 2025-2026、男/女、3/5 等一般文書內容維持正常文字點字。`,
+        '支援 LaTeX 算式：用 $...$、$$...$$、\\(...\\)、\\[...\\] 或 \\begin{cases}...\\end{cases} 等環境包住的內容，會直接轉譯為 UEB 數學點字（支援分數、根式、上下標、積分、求和、矩陣、聯立方程、集合與希臘字母等），並且不受「數學試卷」開關影響。港元金額如 $50、HK$100 不會被誤當算式；如需強制寫成普通 $，可輸入 \\$。算式括號內暫不可夾雜中文，中文請寫在算式外面。',
         `按 ${mod}+Shift+M 可開啟「數學符號與公式插入面板」，無障礙鍵盤操作即可分類插入常用算術、分式、次方根號、幾何與希臘字母，無須死記輸入語法。`,
       ],
     },
@@ -1216,7 +1217,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
     {
       title: '6. 專案檔 .bxb 與多格式檔案匯入匯出',
       items: [
-        '支援開啟 .bxb（本工具專案檔）、.brt 點字檔、Word (.docx，含 Word 方程式及 MathType 數學物件)、.rtf、格式化點字 (.brf)、Unicode 點字 (.brl) 及純文字 (.txt，自動偵測 UTF-8 / UTF-16 / Big5-HKSCS)。',
+        '支援開啟 .bxb（本工具專案檔）、.brt 點字檔、Word (.docx，含 Word 方程式及 MathType 數學物件)、.rtf、LaTeX (.tex)、Markdown (.md，內含 LaTeX 算式)、格式化點字 (.brf)、Unicode 點字 (.brl) 及純文字 (.txt，自動偵測 UTF-8 / UTF-16 / Big5-HKSCS)。',
         '為保護原有檔案，開啟 .brt 等其他格式檔案後，按儲存一律會另存為 .bxb 專案檔，不會覆蓋或損壞原有檔案。',
         '透過「檔案(F)」選單亦可隨時匯出格式化點字 (.brf)、Unicode 點字 (.brl) 或明眼純文字 (.txt)。',
       ],
@@ -1448,7 +1449,7 @@ export function AboutModal({
             本應用程式原始碼以 <strong>MIT License</strong> 免費開源；內嵌之英文與電腦點字轉譯引擎{' '}
             <strong>liblouis</strong>（以獨立 WebAssembly 模組與官方點字表載入）依據{' '}
             <strong>GNU Lesser General Public License v2.1 or later（LGPL-2.1+）</strong> 授權；UEB 數學點字轉譯引擎{' '}
-            <strong>DAISY MathCAT</strong>（獨立 WebAssembly 模組）依據 <strong>MIT License</strong> 授權。感謝香港視障社群及歷代粵語點字工具推動者的貢獻。
+            <strong>DAISY MathCAT</strong>（獨立 WebAssembly 模組）及 <strong>Temml</strong>（LaTeX 轉 MathML）均依據 <strong>MIT License</strong> 授權。感謝香港視障社群及歷代粵語點字工具推動者的貢獻。
           </p>
         </div>
       </div>

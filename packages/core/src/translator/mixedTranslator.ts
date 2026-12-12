@@ -25,6 +25,7 @@ import { translateCantoneseReverse } from '../cantonese/reverse.js';
 import type { ImportedSegment } from '../codecs/docx.js';
 import type { Paragraph, PhraseToken } from '../document/model.js';
 import { nextId } from '../document/model.js';
+import { latexToMathml, needsTemml } from '../math/latex.js';
 import { linearMathToMathml } from '../math/linearMathToMathml.js';
 import { splitTextIntoMathRuns, type ClassifiedRun } from '../math/mathDetector.js';
 import type { MathTranslatorBackend } from '../math/mathcatEngine.js';
@@ -78,6 +79,10 @@ function isChineseOrCjkPunct(ch: string): boolean {
 
 function isNonCantoneseRun(run: ClassifiedRun | undefined): boolean {
   return Boolean(run && (run.kind === 'english' || run.kind === 'math'));
+}
+
+function unescapeDollar(text: string): string {
+  return text.replace(/\\\$/g, '$');
 }
 
 interface TextRun {
@@ -150,10 +155,12 @@ export class MixedBrailleTranslator {
     linearText: string,
     mathmlOverride: string | undefined,
     opts: TranslateOptions,
+    latexSource?: string,
+    latexDisplay?: boolean,
   ): { braille: string; mathml?: string } {
     if (this.math?.isReady) {
-      const mml = mathmlOverride || linearMathToMathml(linearText);
       try {
+        const mml = mathmlOverride || this.mathSourceToMathml(linearText, latexSource, latexDisplay);
         const braille = this.math.translateMathML(mml, { uebGrade: this.resolveMathGrade(opts) });
         if (braille) {
           return {
@@ -169,6 +176,21 @@ export class MixedBrailleTranslator {
     return {
       braille: this.english.translate(linearText, fallbackMode),
     };
+  }
+
+  /** Delimited LaTeX / advanced LaTeX commands -> Temml; everything else -> built-in linear parser. */
+  private mathSourceToMathml(text: string, latexSource?: string, latexDisplay?: boolean): string {
+    if (latexSource !== undefined) {
+      return latexToMathml(latexSource, Boolean(latexDisplay));
+    }
+    if (needsTemml(text)) {
+      try {
+        return latexToMathml(text, false);
+      } catch {
+        // fall back to the linear parser below
+      }
+    }
+    return linearMathToMathml(text);
   }
 
   /** Forward translate a single paragraph of print text into aligned PhraseTokens. */
@@ -196,7 +218,7 @@ export class MixedBrailleTranslator {
         mathExamMode: Boolean(opts.mathExamMode),
       });
       if (runs.every((r) => r.kind !== 'math')) {
-        const brl = this.english.translate(prepared, opts.mode);
+        const brl = this.english.translate(unescapeDollar(prepared), opts.mode);
         return [
           {
             id: nextId('ph'),
@@ -228,7 +250,7 @@ export class MixedBrailleTranslator {
               mode: opts.mode,
             });
           }
-          const { braille, mathml } = this.translateMathExpression(run.text, undefined, opts);
+          const { braille, mathml } = this.translateMathExpression(run.text, undefined, opts, run.latex, run.latexDisplay);
           phrases.push({
             id: nextId('ph'),
             text: origRunText,
@@ -251,7 +273,7 @@ export class MixedBrailleTranslator {
               });
             }
           }
-          const brl = this.english.translate(run.text, opts.mode);
+          const brl = this.english.translate(unescapeDollar(run.text), opts.mode);
           phrases.push({
             id: nextId('ph'),
             text: origRunText,
@@ -402,7 +424,7 @@ export class MixedBrailleTranslator {
             mode: opts.englishSubMode,
           });
         }
-        const { braille, mathml } = this.translateMathExpression(run.text, undefined, opts);
+        const { braille, mathml } = this.translateMathExpression(run.text, undefined, opts, run.latex, run.latexDisplay);
         phrases.push({
           id: nextId('ph'),
           text: origRunText,
@@ -419,7 +441,10 @@ export class MixedBrailleTranslator {
             mode: opts.englishSubMode,
           });
         }
-        const brl = this.english.translate(run.text, opts.englishSubMode);
+        const brl = this.english.translate(
+          canUseMath ? unescapeDollar(run.text) : run.text,
+          opts.englishSubMode,
+        );
         phrases.push({
           id: nextId('ph'),
           text: origRunText,

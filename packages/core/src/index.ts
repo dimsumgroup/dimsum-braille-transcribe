@@ -12,6 +12,7 @@ export * from './cantonese/syllables.js';
 export * from './english/liblouisEngine.js';
 
 // UEB Math Braille engine (DAISY MathCAT WASM) & OMML/MTEF/Linear math converters
+export * from './math/latex.js';
 export * from './math/linearMathToMathml.js';
 export * from './math/mathcatEngine.js';
 export * from './math/mathDetector.js';
@@ -33,6 +34,7 @@ export * from './codecs/brt.js';
 export * from './codecs/bxb.js';
 export * from './codecs/docx.js';
 export * from './codecs/rtf.js';
+export * from './codecs/tex.js';
 export * from './codecs/txt.js';
 
 // Modular table update manifest & SHA-256 verification

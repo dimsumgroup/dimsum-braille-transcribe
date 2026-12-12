@@ -19,12 +19,18 @@
 import type { BrailleMode } from '../braille/encoding.js';
 import { isCjkChar } from '../cantonese/forward.js';
 import { CANTONESE_PUNCTUATION } from '../cantonese/punctuation.js';
+import { findLatexSpans } from './latex.js';
 
 export type TextRunKind = 'cantonese' | 'english' | 'math';
 
 export interface ClassifiedRun {
   kind: TextRunKind;
+  /** Verbatim substring of the input (including any LaTeX delimiters). */
   text: string;
+  /** TeX source (delimiters removed) when this math run came from a delimited LaTeX span. */
+  latex?: string;
+  /** True for display-style delimiters (`$$...$$`, `\[...\]`, `\begin{...}`). */
+  latexDisplay?: boolean;
 }
 
 const UNAMBIGUOUS_MATH_CHARS = new Set([
@@ -237,6 +243,15 @@ function isLiteraryProseToken(token: string, mathExamMode: boolean, mode: Braill
 
 function containsUnambiguousMath(text: string): boolean {
   if (/\\(?:frac|sqrt|times|div|pm|leq?|geq?|neq?|approx|cong|perp|parallel|angle|triangle|pi|theta|alpha|beta|bar|vec|hat|overline)\b/.test(text)) {
+    return true;
+  }
+  // Advanced LaTeX (\int, \sum, \binom, \begin{cases}, \mathbb ...) handled by Temml
+  if (
+    /\\(?:int|iint|oint|sum|prod|lim|binom|dfrac|tfrac|cdots?|ldots|in|notin|subset|subseteq|supset|supseteq|cup|cap|emptyset|varnothing|forall|exists|infty|to|rightarrow|leftarrow|Rightarrow|Leftarrow|Leftrightarrow|mathbb|mathbf|mathrm|operatorname|overrightarrow|underline|widehat|widetilde|partial|nabla|delta|Delta|epsilon|varepsilon|lambda|Lambda|mu|sigma|Sigma|phi|varphi|Phi|omega|Omega|rho|tau|neg|land|lor|therefore|because|circ|degree|equiv|sim|propto)(?![A-Za-z])/.test(
+      text,
+    ) ||
+    /\\begin\{[A-Za-z]+\*?\}/.test(text)
+  ) {
     return true;
   }
   if (/√\s*[\(\{A-Za-z0-9\\]/.test(text)) {
@@ -457,6 +472,39 @@ export function splitTextIntoMathRuns(
   if (opts.mode === 'comp6' || opts.mode === 'comp8') {
     return [{ kind: 'english', text: input }];
   }
+
+  // Delimited LaTeX (`$x^2$`, `\(..\)`, `\[..\]`, `\begin{cases}..`) is explicit math, regardless of
+  // `mathExamMode`. Currency such as `$50` / `HK$100` is protected inside `findLatexSpans`.
+  const spans = findLatexSpans(input);
+  if (spans.length === 0) {
+    return splitPlainTextIntoMathRuns(input, opts);
+  }
+
+  const out: ClassifiedRun[] = [];
+  let cursor = 0;
+  for (const span of spans) {
+    if (span.start > cursor) {
+      out.push(...splitPlainTextIntoMathRuns(input.slice(cursor, span.start), opts));
+    }
+    out.push({
+      kind: 'math',
+      text: input.slice(span.start, span.end),
+      latex: span.tex,
+      latexDisplay: span.display,
+    });
+    cursor = span.end;
+  }
+  if (cursor < input.length) {
+    out.push(...splitPlainTextIntoMathRuns(input.slice(cursor), opts));
+  }
+  return out;
+}
+
+function splitPlainTextIntoMathRuns(
+  input: string,
+  opts: { mode: BrailleMode; mathExamMode: boolean },
+): ClassifiedRun[] {
+  if (!input) return [];
 
   // First pass: segment into raw CJK/Cantonese spans vs non-CJK spans
   // Note: `\u2026` (`…`) inside a math formula like `P(1)P(2)…P(m)` stays inside the non-CJK span

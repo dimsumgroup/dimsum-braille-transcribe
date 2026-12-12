@@ -19,7 +19,8 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "fflate": "^0.8.2"
+    "fflate": "^0.8.2",
+    "temml": "0.14.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

@@ -22,6 +22,8 @@ describe('platform filename helpers', () => {
     expect(stripDocumentExtension('2026.12.報告.bxb')).toBe('2026.12.報告');
     expect(stripDocumentExtension('export.brf')).toBe('export');
     expect(stripDocumentExtension('braille.brl')).toBe('braille');
+    expect(stripDocumentExtension('sheet.tex')).toBe('sheet');
+    expect(stripDocumentExtension('notes.md')).toBe('notes');
     expect(stripDocumentExtension('.bxb')).toBe('未命名文件');
     expect(stripDocumentExtension('')).toBe('未命名文件');
   });

@@ -1739,7 +1739,7 @@ export function App() {
           { id: 'new', label: '開新專案檔 (.bxb)', shortcut: `${modLabel}+N`, onSelect: handleNewFile },
           {
             id: 'open',
-            label: '開啟舊檔 (.bxb / .brt / .brf / .docx / .rtf / .txt)…',
+            label: '開啟舊檔 (.bxb / .brt / .brf / .docx / .rtf / .tex / .md / .txt)…',
             shortcut: `${modLabel}+O`,
             onSelect: () => void handleOpenFile(),
           },
@@ -2279,7 +2279,7 @@ export function App() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".bxb,.brt,.brf,.brl,.txt,.docx,.rtf"
+        accept=".bxb,.brt,.brf,.brl,.txt,.docx,.rtf,.tex,.md"
         className="sr-only"
         aria-hidden="true"
         tabIndex={-1}
@@ -2572,7 +2572,7 @@ export function App() {
             aria-busy={!engineReady}
             placeholder={
               engineReady
-                ? '在此輸入或貼上中文、廣東話及英文內容，點字區將即時同步翻譯（或直接拖放 .bxb / .brt / .brf / .docx / .rtf / .txt 檔案至此）…'
+                ? '在此輸入或貼上中文、廣東話及英文內容，點字區將即時同步翻譯（或直接拖放 .bxb / .brt / .brf / .docx / .rtf / .tex / .md / .txt 檔案至此）…'
                 : '正在載入字庫…'
             }
             onFocus={() => setActivePane('text')}
@@ -2728,7 +2728,7 @@ export function App() {
         <div className="copyright-bar">
           <div className="copyright-group">
             <span>
-              © 2026 <strong>Dimsum Group</strong> 開發與維護（MIT 開源授權 ・ liblouis LGPL-2.1+ ・ MathCAT MIT）
+              © 2026 <strong>Dimsum Group</strong> 開發與維護（MIT 開源授權 ・ liblouis LGPL-2.1+ ・ MathCAT MIT ・ Temml MIT）
             </span>
             <button type="button" className="footer-link-btn" onClick={() => setActiveDialog('help')}>
               使用者說明

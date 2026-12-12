@@ -48,7 +48,7 @@ fn is_supported_doc_path(p: &Path) -> bool {
                 .and_then(|s| s.to_str())
                 .map(|s| s.to_ascii_lowercase())
                 .as_deref(),
-            Some("bxb" | "brt" | "brf" | "brl" | "docx" | "rtf" | "txt")
+            Some("bxb" | "brt" | "brf" | "brl" | "docx" | "rtf" | "txt" | "tex" | "md")
         )
 }
 
@@ -62,13 +62,16 @@ async fn open_document_file(app: AppHandle) -> Result<Option<OpenedFilePayload>,
         .set_title("開啟點字或文字檔案")
         .add_filter(
             "點字及文字檔案",
-            &["bxb", "brt", "brf", "brl", "docx", "rtf", "txt"],
+            &["bxb", "brt", "brf", "brl", "docx", "rtf", "txt", "tex", "md"],
         )
         .add_filter("點心點譯專案檔 (*.bxb)", &["bxb"])
         .add_filter("點字檔案 (*.brt)", &["brt"])
         .add_filter("格式化點字 (*.brf)", &["brf"])
         .add_filter("Unicode 點字 (*.brl)", &["brl"])
-        .add_filter("文字與文件 (*.docx;*.rtf;*.txt)", &["docx", "rtf", "txt"]);
+        .add_filter(
+            "文字與文件 (*.docx;*.rtf;*.tex;*.md;*.txt)",
+            &["docx", "rtf", "tex", "md", "txt"],
+        );
 
     if let Some(win) = app.get_webview_window("main") {
         builder = builder.set_parent(&win);

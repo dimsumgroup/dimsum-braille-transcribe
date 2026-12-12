@@ -49,7 +49,7 @@ pub fn build_native_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R
         .item(&m(
             app,
             "file:open",
-            "開啟檔案 (.bxb / .brt / .brf / .docx / .rtf / .txt)…",
+            "開啟檔案 (.bxb / .brt / .brf / .docx / .rtf / .tex / .md / .txt)…",
             Some("CmdOrCtrl+O"),
         )?)
         .separator()

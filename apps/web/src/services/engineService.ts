@@ -4,7 +4,7 @@
  *  - LiblouisEngine (official v3.40.0 WASM + hot-reloadable English tables)
  *  - MathCatEngine (DAISY MathCAT v0.7.8 WASM for UEB Technical Math Braille)
  *  - MixedBrailleTranslator (bidirectional Chinese + English + UEB Math)
- *  - Multi-format file importer (.bxb, .brt, .brf, .txt, .docx, .rtf) & .bxb saver
+ *  - Multi-format file importer (.bxb, .brt, .brf, .txt, .docx, .rtf, .tex, .md) & .bxb saver
  */
 
 import {
@@ -19,6 +19,7 @@ import {
   extractRichDocx,
   importBrf,
   importBrt,
+  importLatexDocument,
   lookupReverseCandidates,
   nextId,
   type BrailleMode,
@@ -245,7 +246,7 @@ export class BrailleEngineService {
     this.dict.setDocumentCustomEntries(entries);
   }
 
-  // --- Unified file importer (.bxb, .brt, .brf, .txt, .docx, .rtf) ---
+  // --- Unified file importer (.bxb, .brt, .brf, .txt, .docx, .rtf, .tex, .md) ---
 
   importFileBytes(
     bytes: Uint8Array,
@@ -370,6 +371,43 @@ export class BrailleEngineService {
           customDict: [],
         },
         notice: `已匯入 RTF 文件 ${filename}（共 ${paragraphs.length} 段）`,
+      };
+    }
+
+    if (ext === 'tex' || ext === 'md' || ext === 'markdown') {
+      const kind = ext === 'tex' ? 'tex' : 'md';
+      const imported = importLatexDocument(bytes, kind);
+      const paragraphs: Paragraph[] = (imported.paragraphs.length > 0 ? imported.paragraphs : ['']).map(
+        (line) => ({
+          id: nextId('p'),
+          align: 'left',
+          phrases: this.translator.translateParagraphForward(line, { mode, englishSubMode, mathExamMode }),
+        }),
+      );
+      const now = new Date().toISOString();
+      const label = kind === 'tex' ? 'LaTeX' : 'Markdown';
+      return {
+        doc: {
+          schemaVersion: 1,
+          app: '點心點譯工具',
+          metadata: {
+            title: filename.replace(/\.[^.]+$/, ''),
+            author: '',
+            createdAt: now,
+            updatedAt: now,
+            defaultMode: mode,
+            englishSubMode,
+            importedFrom: kind,
+            mathExamMode: mathExamMode || undefined,
+          },
+          layout: createDefaultLayout(),
+          paragraphs,
+          customDict: [],
+        },
+        notice:
+          `已匯入 ${label} 文件 ${filename}（共 ${paragraphs.length} 段` +
+          (imported.mathCount > 0 ? `；已轉譯 ${imported.mathCount} 條 LaTeX 算式為 UEB 數學點字` : '') +
+          '）；儲存時將另存為 .bxb 專案檔。',
       };
     }
 

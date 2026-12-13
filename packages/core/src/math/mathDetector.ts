@@ -278,7 +278,7 @@ function containsExamModeMath(text: string): boolean {
   if (/[=<>^]/.test(text)) return true;
   if (/\\(?:frac|sqrt)\{/.test(text)) return true;
   // Subscripts like `L_1`, `log_9`, `x_n`, `a_{10}` (exclude lowercase snake_case handled separately)
-  if (/(?:[A-Za-z0-9]|\\w+)_(?:\{[^}]+\}|[A-Za-z0-9]+)/.test(text) && !PURE_SNAKE_CASE_RE.test(text)) {
+  if (/(?:[A-Za-z0-9]|\\[A-Za-z]+)_(?:\{[^}]+\}|[A-Za-z0-9]+)/.test(text) && !PURE_SNAKE_CASE_RE.test(text)) {
     return true;
   }
   // Fractions/ratios `a/b` or `7/12` or `y/2` (not URL)
@@ -381,15 +381,23 @@ function isProtectedNonMathSpan(
   }
 
   // 2. 2-digit school academic years in CJK header/title context (`25-26 中四級`, `24/25 學年`)
-  const shortYear = /^(\d{2})[-–/](\d{2})\/?$/.exec(core);
+  const shortYear = /^(\d{2})([-–/])(\d{2})(\/?)$/.exec(core);
   if (shortYear) {
-    const diff = (Number(shortYear[2]) - Number(shortYear[1]) + 100) % 100;
-    if (
-      diff >= 1 &&
-      diff <= 2 &&
-      (/^[年學中小上下期考測卷]/.test(nextCjkHead) || /[年學度]$/.test(prevCjkTail))
-    ) {
-      return true;
+    const sep = shortYear[2]!;
+    const hasTrailSlash = shortYear[4] === '/';
+    const diff = (Number(shortYear[3]) - Number(shortYear[1]) + 100) % 100;
+    if (diff >= 1 && diff <= 2) {
+      if (sep === '/') {
+        if (
+          hasTrailSlash ||
+          /^(?:學?年|年度|學期)/.test(nextCjkHead) ||
+          /(?:學?年|年度)$/.test(prevCjkTail)
+        ) {
+          return true;
+        }
+      } else if (/^[年學中小上下期考測卷]/.test(nextCjkHead) || /[年學度]$/.test(prevCjkTail)) {
+        return true;
+      }
     }
   }
 
@@ -526,19 +534,25 @@ function classifyNonCjkSpan(
   const runs: ClassifiedRun[] = [];
   let rest = span;
 
-  // 1. Preserve leading question label (`3.`, `1.`, `(a)`, `4. (a)`, `(b)`) as literary English
+  // 1. Preserve leading question label (`3.`, `1.`, `(a)`, `4. (a)`, `(b)`) as literary English,
+  //    but never strip parenthesized operands directly before a binary math operator (e.g. `(a) + b = c`, `(2) × 3 = 6`)
   if (!containsUnambiguousMath(rest.slice(0, 6)) || /^\d+\.\s+/.test(rest) || /^\([a-z0-9]+\)\s+/i.test(rest)) {
     const lm = QUESTION_LABEL_PREFIX_RE.exec(rest);
     if (lm && lm[0].trim().length > 0) {
       const fullLabel = lm[0];
       const trimmedLabel = fullLabel.replace(/\s+$/, '');
-      const trailingWs = fullLabel.slice(trimmedLabel.length);
-      runs.push({ kind: 'english', text: trimmedLabel });
-      if (trailingWs) {
-        runs.push({ kind: 'cantonese', text: trailingWs });
+      const afterLabel = rest.slice(fullLabel.length);
+      const isParenMathOperand =
+        trimmedLabel.endsWith(')') && /^[+\-–−×÷=<>≤≥≠≈≡^/⋅·]/.test(afterLabel);
+      if (!isParenMathOperand) {
+        const trailingWs = fullLabel.slice(trimmedLabel.length);
+        runs.push({ kind: 'english', text: trimmedLabel });
+        if (trailingWs) {
+          runs.push({ kind: 'cantonese', text: trailingWs });
+        }
+        rest = afterLabel;
+        if (!rest) return runs;
       }
-      rest = rest.slice(fullLabel.length);
-      if (!rest) return runs;
     }
   }
 
@@ -568,11 +582,24 @@ function classifyNonCjkSpan(
     return runs;
   }
 
+  // Preserve leading and outermost trailing whitespace BEFORE stripping trailing punctuation
+  // so `x = 1 ,` preserves exact verbatim character order (`x = 1` + ` ` + `,`).
+  const leadMatch = /^(\s+)/.exec(rest);
+  if (leadMatch) {
+    runs.push({ kind: 'cantonese', text: leadMatch[1]! });
+    rest = rest.slice(leadMatch[1]!.length);
+  }
+  let trailWs = '';
+  const outerTailMatch = /(\s+)$/.exec(rest);
+  if (outerTailMatch) {
+    trailWs = outerTailMatch[1]!;
+    rest = rest.slice(0, rest.length - trailWs.length);
+  }
+
   // Strip trailing sentence punctuation like `.` or `,` ONLY if not part of decimal/ellipsis like `...P(m)`
   let trailingPunct = '';
   const pm = TRAILING_PUNCT_RE.exec(rest);
   if (pm && !rest.endsWith('...') && !/\.\d+$/.test(rest)) {
-    // Keep `!` in `n!` or `.` after single word?Wait: usually Chinese sentences end with `。`, English math sentence ends with `x = 1.`
     if (pm[1] === ',' || pm[1] === ';') {
       trailingPunct = pm[1];
       rest = rest.slice(0, rest.length - trailingPunct.length);
@@ -582,17 +609,13 @@ function classifyNonCjkSpan(
     }
   }
 
-  // Preserve leading/trailing whitespace as separators if any
-  const leadMatch = /^(\s+)/.exec(rest);
-  if (leadMatch) {
-    runs.push({ kind: 'cantonese', text: leadMatch[1]! });
-    rest = rest.slice(leadMatch[1]!.length);
-  }
-  let trailWs = '';
-  const tailMatch = /(\s+)$/.exec(rest);
-  if (tailMatch) {
-    trailWs = tailMatch[1]!;
-    rest = rest.slice(0, rest.length - trailWs.length);
+  let beforePunctWs = '';
+  if (trailingPunct) {
+    const innerTailMatch = /(\s+)$/.exec(rest);
+    if (innerTailMatch) {
+      beforePunctWs = innerTailMatch[1]!;
+      rest = rest.slice(0, rest.length - beforePunctWs.length);
+    }
   }
 
   if (rest) {
@@ -603,6 +626,9 @@ function classifyNonCjkSpan(
     } else {
       runs.push({ kind: 'math', text: rest });
     }
+  }
+  if (beforePunctWs) {
+    runs.push({ kind: 'cantonese', text: beforePunctWs });
   }
   if (trailingPunct) {
     runs.push({ kind: 'english', text: trailingPunct });
@@ -630,10 +656,14 @@ function splitEnglishProseAndMath(
 
   const flush = () => {
     if (!buf || !bufKind) return;
-    // Trim edge whitespace off math buf into english/separator if transitioning
     out.push({ kind: bufKind, text: buf });
     bufKind = null;
     buf = '';
+  };
+
+  const isMathNeighbor = (tok: string | undefined): boolean => {
+    if (!tok) return false;
+    return /^[=<>+\-–−×÷±⊥∥≅≈≤≥≠]$/.test(tok) || containsExamModeMath(tok) || containsUnambiguousMath(tok);
   };
 
   for (let i = 0; i < parts.length; i++) {
@@ -644,17 +674,23 @@ function splitEnglishProseAndMath(
       continue;
     }
 
+    const corePart = part.replace(/[.,;:!?]+$/, '');
+    const explicit = containsUnambiguousMath(part);
+    const protectedNonMath = !explicit && isProtectedNonMathSpan(part);
+    const nextTok = parts[i + 2];
+    const prevTok = parts[i - 2];
+
     const isMathToken =
-      containsUnambiguousMath(part) ||
-      (mathExamMode &&
-        (containsExamModeMath(part) ||
-          /^[=<>+\-–×÷±⊥∥≅≈≤≥≠]$/.test(part) ||
-          (/^[A-Za-z]$/.test(part) &&
-            parts[i + 2] !== undefined &&
-            (/^[=<>+\-–×÷]$/.test(parts[i + 2]!) || containsExamModeMath(parts[i + 2]!))) ||
-          (/^\d+(?:\.\d+)?$/.test(part) &&
-            (parts[i + 2] !== undefined &&
-              (/^[=<>+\-–×÷]$/.test(parts[i + 2]!) || /^cm\^|km\^|m\^/i.test(parts[i + 2]!))))));
+      !protectedNonMath &&
+      (explicit ||
+        (mathExamMode &&
+          (containsExamModeMath(part) ||
+            /^[=<>+\-–−×÷±⊥∥≅≈≤≥≠]$/.test(corePart) ||
+            (/^[A-Za-z]$/.test(corePart) && (isMathNeighbor(nextTok) || isMathNeighbor(prevTok))) ||
+            (/^\d+(?:\.\d+)?$/.test(corePart) &&
+              (isMathNeighbor(nextTok) ||
+                isMathNeighbor(prevTok) ||
+                (nextTok !== undefined && /^cm\^|km\^|m\^/i.test(nextTok)))))));
 
     const tokKind: 'english' | 'math' = isMathToken ? 'math' : 'english';
     if (bufKind === null) {
@@ -756,7 +792,7 @@ function splitPlainTextIntoMathRuns(
         if (isStrictNonCjkAtom(prevNonWs) && isStrictNonCjkAtom(nextNonWs)) {
           return true;
         }
-        if (opts.mathExamMode && idx + 1 < n && /[0-9]/.test(chars[idx + 1]!)) {
+        if (opts.mathExamMode && idx + 1 < n && /[0-9A-Za-z(\\]/.test(chars[idx + 1]!)) {
           return true;
         }
         return false;

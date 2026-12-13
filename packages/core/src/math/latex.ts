@@ -23,7 +23,7 @@ export interface LatexSpan {
   display: boolean;
 }
 
-const CJK_RE = /[\u2e80-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+const CJK_RE = /[\u2e80-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef\u{20000}-\u{323af}]/u;
 
 const MATH_ENVIRONMENTS = new Set([
   'equation',
@@ -68,6 +68,23 @@ function isSpaceChar(ch: string | undefined): boolean {
   return ch === undefined || /\s/.test(ch);
 }
 
+function countPrecedingBackslashes(input: string, idx: number): number {
+  let bs = 0;
+  for (let k = idx - 1; k >= 0 && input[k] === '\\'; k--) bs++;
+  return bs;
+}
+
+function findUnescaped(input: string, tag: string, from: number): number {
+  let pos = from;
+  while (pos < input.length) {
+    const idx = input.indexOf(tag, pos);
+    if (idx < 0) return -1;
+    if (countPrecedingBackslashes(input, idx) % 2 === 0) return idx;
+    pos = idx + 1;
+  }
+  return -1;
+}
+
 /** Find the closing `$` for a single-dollar span opened at `open` (Pandoc rules protect currency). */
 function findInlineDollarClose(input: string, open: number): number {
   for (let j = open + 1; j < input.length; j++) {
@@ -91,10 +108,24 @@ function matchEnvironment(input: string, at: number): { end: number; name: strin
   if (!m) return null;
   const name = m[1]!;
   if (!MATH_ENVIRONMENTS.has(name)) return null;
+  const openTag = `\\begin{${name}}`;
   const closeTag = `\\end{${name}}`;
-  const closeIdx = input.indexOf(closeTag, at + m[0].length);
-  if (closeIdx < 0) return null;
-  return { end: closeIdx + closeTag.length, name };
+  let depth = 1;
+  let pos = at + m[0].length;
+  while (pos < input.length) {
+    const nextOpen = findUnescaped(input, openTag, pos);
+    const nextClose = findUnescaped(input, closeTag, pos);
+    if (nextClose < 0) return null;
+    if (nextOpen >= 0 && nextOpen < nextClose) {
+      depth++;
+      pos = nextOpen + openTag.length;
+    } else {
+      depth--;
+      pos = nextClose + closeTag.length;
+      if (depth === 0) return { end: pos, name };
+    }
+  }
+  return null;
 }
 
 /** Locate every LaTeX math span in `input` (non-overlapping, ascending). */
@@ -117,14 +148,16 @@ export function findLatexSpans(input: string): LatexSpan[] {
       const next = input[i + 1];
       if (next === '(' || next === '[') {
         const closeTag = next === '(' ? '\\)' : '\\]';
-        const closeIdx = input.indexOf(closeTag, i + 2);
-        if (closeIdx > i + 2 && push(i, closeIdx + 2, input.slice(i + 2, closeIdx), next === '[')) {
+        const closeIdx = findUnescaped(input, closeTag, i + 2);
+        if (closeIdx >= i + 2) {
+          push(i, closeIdx + 2, input.slice(i + 2, closeIdx), next === '[');
           i = closeIdx + 2;
           continue;
         }
       } else if (input.startsWith('\\begin{', i)) {
         const env = matchEnvironment(input, i);
-        if (env && push(i, env.end, input.slice(i, env.end), true)) {
+        if (env) {
+          push(i, env.end, input.slice(i, env.end), env.name !== 'math');
           i = env.end;
           continue;
         }
@@ -135,8 +168,9 @@ export function findLatexSpans(input: string): LatexSpan[] {
 
     if (ch === '$') {
       if (input[i + 1] === '$') {
-        const closeIdx = input.indexOf('$$', i + 2);
-        if (closeIdx > i + 2 && push(i, closeIdx + 2, input.slice(i + 2, closeIdx), true)) {
+        const closeIdx = findUnescaped(input, '$$', i + 2);
+        if (closeIdx >= i + 2) {
+          push(i, closeIdx + 2, input.slice(i + 2, closeIdx), true);
           i = closeIdx + 2;
           continue;
         }
@@ -148,7 +182,8 @@ export function findLatexSpans(input: string): LatexSpan[] {
       const openerOk = !isAsciiLetter(prev) && !isDigitChar(prev) && !isSpaceChar(next);
       if (openerOk) {
         const closeIdx = findInlineDollarClose(input, i);
-        if (closeIdx > i + 1 && push(i, closeIdx + 1, input.slice(i + 1, closeIdx), false)) {
+        if (closeIdx > i + 1) {
+          push(i, closeIdx + 1, input.slice(i + 1, closeIdx), false);
           i = closeIdx + 1;
           continue;
         }
@@ -163,10 +198,11 @@ export function findLatexSpans(input: string): LatexSpan[] {
 const LINEAR_PARSER_COMMANDS =
   'frac|sqrt|bar|overline|vec|hat|times|div|pm|mp|leq?|geq?|neq?|approx|cong|perp|parallel|angle|triangle|infty|pi|theta|alpha|beta|gamma|cdot|left|right|sin|cos|tan|csc|sec|cot|arcsin|arccos|arctan|log|ln';
 const ADVANCED_LATEX_RE = new RegExp(`\\\\(?!(?:${LINEAR_PARSER_COMMANDS})(?![A-Za-z]))[A-Za-z]+`);
+const UNBRACED_ACCENT_RE = /\\(?:bar|overline|vec|hat)(?![A-Za-z])(?!\s*\{)/;
 
 /** True when un-delimited text uses LaTeX commands or environments the linear parser cannot handle. */
 export function needsTemml(text: string): boolean {
-  return ADVANCED_LATEX_RE.test(text);
+  return ADVANCED_LATEX_RE.test(text) || UNBRACED_ACCENT_RE.test(text);
 }
 
 const UNSTARRED_DISPLAY_ENV_RE =
@@ -181,9 +217,7 @@ export function latexToMathml(tex: string, display = false): string {
 
   const mathEnvMatch = /^\\begin\{(math|displaymath)\}([\s\S]*)\\end\{\1\}$/.exec(normalized);
   if (mathEnvMatch) {
-    if (mathEnvMatch[1] === 'displaymath') {
-      useDisplay = true;
-    }
+    useDisplay = mathEnvMatch[1] === 'displaymath';
     normalized = mathEnvMatch[2]!.trim();
   }
 

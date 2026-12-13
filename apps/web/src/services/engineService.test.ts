@@ -122,4 +122,15 @@ describe('BrailleEngineService.importFileBytes', () => {
     expect(cantoRes.notice).toContain('已轉譯 1 條 LaTeX 算式為 UEB 數學點字');
     expect(cantoRes.notice).not.toContain('電腦點字模式');
   });
+
+  it('clears previous document custom dict when importing non-.bxb files and treats extensionless filenames as plain text', () => {
+    const service = createStubbedService();
+    const setDocDictSpy = vi.spyOn(service, 'setDocumentCustomDict');
+
+    const txtBytes = new TextEncoder().encode('Hello world');
+    const res = service.importFileBytes(txtBytes, 'docx', 'ueb-g2', 'ueb-g2', false);
+    expect(setDocDictSpy).toHaveBeenCalledWith([]);
+    expect(res.doc.metadata.title).toBe('docx');
+    expect(res.doc.paragraphs[0]!.phrases.map((p) => p.text).join('')).toBe('Hello world');
+  });
 });

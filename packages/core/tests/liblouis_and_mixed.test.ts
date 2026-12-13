@@ -131,4 +131,16 @@ describe('Liblouis v3.40.0 WASM & Mixed Cantonese/English Translator', () => {
     expect(enTokens.map((t) => t.text).join('')).toBe('ＡＢＣ １２３ ');
     expect(enTokens.map((t) => t.braille).join('')).toContain('⠼⠁⠃⠉');
   });
+
+  it('grows the liblouis output buffer dynamically instead of silently truncating long CJK/emoji expansions', () => {
+    const longEmoji = '😀'.repeat(80);
+    const shortEmojiBrl = louis.translate('😀', 'ueb-g2');
+    const longEmojiBrl = louis.translate(longEmoji, 'ueb-g2');
+    expect(longEmojiBrl.length).toBeGreaterThanOrEqual(shortEmojiBrl.length * 40);
+
+    const longCjk = '點'.repeat(80);
+    const shortCjkBrl = louis.translate('點', 'ueb-g2');
+    const longCjkBrl = louis.translate(longCjk, 'ueb-g2');
+    expect(longCjkBrl.length).toBeGreaterThanOrEqual(shortCjkBrl.length * 40);
+  });
 });

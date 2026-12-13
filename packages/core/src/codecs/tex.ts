@@ -111,7 +111,7 @@ function cleanTexSegment(seg: string): string {
     .replace(/\\(?:newpage|clearpage|pagebreak|maketitle|noindent|centering|medskip|bigskip|smallskip|hfill|vfill|par|tableofcontents)\b/g, PARA_BREAK)
     .replace(/\\(?:vspace|hspace)\*?\s*\{[^{}]*\}/g, ' ')
     .replace(/\\\\(?:\[[^\]]*\])?\*?/g, LINE_BREAK)
-    .replace(/\\([%&#_{}$])/g, '$1')
+    .replace(/\\([%&#_{}])/g, '$1')
     .replace(/\\,|\\;|\\:|\\!|\\ /g, ' ')
     .replace(/~/g, ' ')
     .replace(/\\(?:[A-Za-z]+)\*?\s*(?:\[[^\]]*\])?(?=[\s{]|$)/g, (m) => (m.startsWith('\\item') ? m : ' '));

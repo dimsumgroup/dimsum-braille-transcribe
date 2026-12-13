@@ -76,7 +76,10 @@ export class BrailleEngineService {
   /** Initialize dictionary + liblouis WASM + MathCAT UEB Math WASM + user custom dictionary. */
   async initialize(): Promise<EngineBootResult> {
     if (this.initPromise) return this.initPromise;
-    this.initPromise = this.doInitialize();
+    this.initPromise = this.doInitialize().catch((err) => {
+      this.initPromise = null;
+      throw err;
+    });
     return this.initPromise;
   }
 
@@ -255,11 +258,12 @@ export class BrailleEngineService {
     englishSubMode: EnglishBrailleMode,
     mathExamMode = false,
   ): { doc: BxbDocument; notice: string } {
-    const ext = filename.split('.').pop()?.toLowerCase() ?? '';
+    const cleanName = filename.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? filename;
+    const dotIdx = cleanName.lastIndexOf('.');
+    const ext = dotIdx > 0 ? cleanName.slice(dotIdx + 1).toLowerCase() : '';
 
     if (ext === 'bxb') {
       const doc = decodeBxb(bytes);
-      const cleanName = filename.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? filename;
       const realTitle = cleanName.replace(/\.bxb$/i, '').trim();
       if (realTitle) {
         doc.metadata = { ...doc.metadata, title: realTitle };
@@ -268,17 +272,20 @@ export class BrailleEngineService {
       return { doc, notice: `已開啟點心專案檔 ${cleanName}` };
     }
 
+    // All non-.bxb imports start with an empty document custom dictionary so entries from
+    // a previously opened `.bxb` never leak into newly imported files.
+    this.setDocumentCustomDict([]);
+
     if (ext === 'brt') {
-      const doc = importBrt(bytes, filename);
-      this.setDocumentCustomDict([]);
+      const doc = importBrt(bytes, cleanName);
       return {
         doc,
-        notice: `已匯入 .brt 點字檔 ${filename}（共 ${doc.paragraphs.length} 段）；儲存時將自動轉存為 .bxb 專案檔。`,
+        notice: `已匯入 .brt 點字檔 ${cleanName}（共 ${doc.paragraphs.length} 段）；儲存時將自動轉存為 .bxb 專案檔。`,
       };
     }
 
     if (ext === 'brf' || ext === 'brl') {
-      const rawDoc = importBrf(bytes, filename, mode);
+      const rawDoc = importBrf(bytes, cleanName, mode, englishSubMode);
       const translatedParagraphs: Paragraph[] = rawDoc.paragraphs.map((p) => {
         const lineBrl = p.phrases.map((ph) => ph.braille).join('');
         if (!lineBrl.trim()) return p;
@@ -289,7 +296,7 @@ export class BrailleEngineService {
       });
       return {
         doc: { ...rawDoc, paragraphs: translatedParagraphs },
-        notice: `已匯入點字檔 ${filename} 並完成反向轉譯`,
+        notice: `已匯入點字檔 ${cleanName} 並完成反向轉譯`,
       };
     }
 

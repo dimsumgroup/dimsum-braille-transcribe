@@ -156,41 +156,35 @@ interface Fragment {
 }
 
 function wrapMrowIfMulti(mml: string): string {
-  // Count top-level tags roughly by checking whether more than one element exists
   const trimmed = mml.trim();
   if (!trimmed) return '<mrow></mrow>';
-  // Quick check: if wrapped cleanly in single outer tag whose close is at end
-  const m = /^<([a-zA-Z0-9:-]+)(?:\s[^>]*)?>/.exec(trimmed);
-  if (m) {
-    const tag = m[1]!;
-    let depth = 0;
-    let i = 0;
-    while (i < trimmed.length) {
-      if (trimmed[i] === '<') {
-        if (trimmed.startsWith(`</${tag}`, i)) {
-          depth--;
-          const end = trimmed.indexOf('>', i);
-          if (depth === 0 && end === trimmed.length - 1) {
-            return trimmed;
-          }
-          i = end + 1;
-          continue;
-        } else if (trimmed.startsWith(`<${tag}`, i)) {
-          const nextCh = trimmed[i + tag.length + 1];
-          if (nextCh === '>' || nextCh === ' ' || nextCh === '/') {
-            const end = trimmed.indexOf('>', i);
-            if (end > i && trimmed[end - 1] !== '/') {
-              depth++;
-            } else if (depth === 0 && end === trimmed.length - 1) {
-              return trimmed;
-            }
-            i = end + 1;
-            continue;
-          }
-        }
-      }
-      i++;
+  const openMatch = /^<([a-zA-Z0-9:-]+)(?:\s[^>]*)?(\/?)>/.exec(trimmed);
+  if (!openMatch) return `<mrow>${trimmed}</mrow>`;
+  if (openMatch[2] === '/') {
+    return openMatch[0].length === trimmed.length ? trimmed : `<mrow>${trimmed}</mrow>`;
+  }
+  let depth = 1;
+  let i = openMatch[0].length;
+  while (i < trimmed.length) {
+    const lt = trimmed.indexOf('<', i);
+    if (lt < 0) break;
+    if (trimmed.startsWith('<!--', lt)) {
+      const endComment = trimmed.indexOf('-->', lt + 4);
+      if (endComment < 0) return `<mrow>${trimmed}</mrow>`;
+      i = endComment + 3;
+      continue;
     }
+    const gt = trimmed.indexOf('>', lt + 1);
+    if (gt < 0) return `<mrow>${trimmed}</mrow>`;
+    if (trimmed[lt + 1] === '/') {
+      depth--;
+      if (depth === 0) {
+        return gt === trimmed.length - 1 ? trimmed : `<mrow>${trimmed}</mrow>`;
+      }
+    } else if (trimmed[lt + 1] !== '!' && trimmed[lt + 1] !== '?' && trimmed[gt - 1] !== '/') {
+      depth++;
+    }
+    i = gt + 1;
   }
   return `<mrow>${trimmed}</mrow>`;
 }
@@ -401,15 +395,18 @@ function convertOmmlChildren(nodes: XmlElementNode['children']): Fragment {
 }
 
 function convertOmmlRun(el: XmlElementNode): Fragment {
-  const mrPr = findChild(el, 'rPr');
-  const isNormal = Boolean(mrPr && findChild(mrPr, 'nor'));
-  const wrPr = findChild(el, 'rPr');
+  const rPrs = findChildren(el, 'rPr');
+  const isNormal = rPrs.some((r) => Boolean(findChild(r, 'nor')));
   let isSymbolFont = false;
-  if (wrPr) {
-    const fonts = findChild(wrPr, 'rFonts');
+  for (const rPr of rPrs) {
+    const fonts = findChild(rPr, 'rFonts');
     if (fonts) {
       const ascii = getAttr(fonts, 'w:ascii') ?? getAttr(fonts, 'ascii') ?? '';
-      if (ascii.toLowerCase() === 'symbol') isSymbolFont = true;
+      const hAnsi = getAttr(fonts, 'w:hAnsi') ?? getAttr(fonts, 'hAnsi') ?? '';
+      if (ascii.toLowerCase() === 'symbol' || hAnsi.toLowerCase() === 'symbol') {
+        isSymbolFont = true;
+        break;
+      }
     }
   }
 
@@ -693,7 +690,10 @@ export function ommlNodeToMath(node: XmlElementNode): ConvertedMath {
     if (oMaths.length === 1) {
       return ommlNodeToMath(oMaths[0]!);
     }
-    const parts = oMaths.map((om) => convertOmmlChildren(om.children));
+    const parts = oMaths.map((om) => convertOmmlChildren(om.children)).filter((p) => p.mml.trim().length > 0);
+    if (parts.length === 0) {
+      return { mathml: '', displayText: '' };
+    }
     return {
       mathml: `<math>${parts.map((p) => p.mml).join('<mspace width="1em"/>')}</math>`,
       displayText: prettyLinearMathSpacing(parts.map((p) => p.disp).join(' ; ')),
@@ -701,6 +701,9 @@ export function ommlNodeToMath(node: XmlElementNode): ConvertedMath {
   }
 
   const frag = convertOmmlChildren(node.children);
+  if (!frag.mml.trim()) {
+    return { mathml: '', displayText: '' };
+  }
   return {
     mathml: `<math>${frag.mml}</math>`,
     displayText: prettyLinearMathSpacing(frag.disp),
@@ -711,7 +714,7 @@ export function ommlNodeToMath(node: XmlElementNode): ConvertedMath {
 export function ommlXmlToMath(xml: string): ConvertedMath {
   const root = parseXml(xml);
   if (!root) {
-    return { mathml: '<math></math>', displayText: '' };
+    return { mathml: '', displayText: '' };
   }
   return ommlNodeToMath(root);
 }

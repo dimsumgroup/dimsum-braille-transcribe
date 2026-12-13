@@ -309,14 +309,20 @@ export function normalizeSymbolPuaMath(input: string): string {
 export function decodeWordSymElement(font: string | undefined, charHex: string | undefined): string {
   if (!charHex) return '';
   const code = parseInt(charHex, 16);
-  if (!Number.isFinite(code)) return '';
+  if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return '';
   const fontLower = (font ?? '').trim().toLowerCase();
-  if (fontLower === 'symbol' || (code >= 0xf020 && code <= 0xf0ff)) {
-    return decodeSymbolFontCode(code);
+  if (fontLower.includes('wingdings') || fontLower.includes('webdings')) {
+    return '';
   }
   if (fontLower === 'mt extra') {
     const low = code & 0xff;
     return MT_EXTRA_MAP[low] ?? decodeSymbolFontCode(code);
+  }
+  if (fontLower === 'symbol') {
+    return decodeSymbolFontCode(code);
+  }
+  if (code >= 0xf020 && code <= 0xf0ff) {
+    return SYMBOL_PUA_MATH_MAP[code] ?? (!fontLower ? decodeSymbolFontCode(code) : '');
   }
   return String.fromCodePoint(code);
 }

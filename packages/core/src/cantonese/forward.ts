@@ -203,17 +203,19 @@ export function translateCantoneseSegment(
         if (isCjkChar(chars[j]!)) {
           j++;
         } else if (chars[j] === '·' && j + 1 < n && isCjkChar(chars[j + 1]!)) {
-          // Check if a dictionary word spans across `·`
+          // Check if any dictionary word spans across `·` (even when preceded by other CJK like `住在尚·珒溋`)
+          const probeStartMin = Math.max(i, j - 6);
           const probeEnd = Math.min(n, j + 8);
-          const probe = chars.slice(i, probeEnd).join('');
           let hasEstateMatch = false;
-          for (let end = j + 2; end <= probeEnd; end++) {
-            if (dict.lookupBestForward(chars.slice(i, end).join(''))) {
-              hasEstateMatch = true;
-              break;
+          for (let start = j - 1; start >= probeStartMin && !hasEstateMatch; start--) {
+            for (let end = j + 2; end <= probeEnd; end++) {
+              if (dict.lookupBestForward(chars.slice(start, end).join(''))) {
+                hasEstateMatch = true;
+                break;
+              }
             }
           }
-          if (hasEstateMatch && probe.includes('·')) {
+          if (hasEstateMatch) {
             j++;
           } else {
             break;

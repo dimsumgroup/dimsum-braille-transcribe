@@ -42,16 +42,19 @@ export function extractEquationNativeStream(oleBytes: Uint8Array): Uint8Array | 
 
   const sectorShift = readU16LE(oleBytes, 30);
   const miniSectorShift = readU16LE(oleBytes, 32);
+  if (sectorShift < 7 || sectorShift > 16 || miniSectorShift < 4 || miniSectorShift > sectorShift) {
+    return null;
+  }
   const sectorSize = 1 << sectorShift;
   const miniSectorSize = 1 << miniSectorShift;
-  if (sectorSize < 64 || miniSectorSize < 16) return null;
+  const maxSectors = Math.ceil(oleBytes.length / sectorSize) + 1;
 
-  const numFatSectors = readU32LE(oleBytes, 44);
+  const numFatSectors = Math.min(readU32LE(oleBytes, 44), maxSectors);
   const firstDirSector = readU32LE(oleBytes, 48);
   const miniStreamCutoff = readU32LE(oleBytes, 56);
   const firstMiniFatSector = readU32LE(oleBytes, 60);
   const firstDifatSector = readU32LE(oleBytes, 68);
-  const numDifatSectors = readU32LE(oleBytes, 72);
+  const numDifatSectors = Math.min(readU32LE(oleBytes, 72), maxSectors);
 
   const sectorOffset = (secId: number): number => (secId + 1) * sectorSize;
 
@@ -63,11 +66,14 @@ export function extractEquationNativeStream(oleBytes: Uint8Array): Uint8Array | 
   }
   let difatSec = firstDifatSector;
   let difatGuard = 0;
+  const difatSeen = new Set<number>();
   while (
     fatSectorIds.length < numFatSectors &&
     difatSec < 0xfffffffa &&
+    !difatSeen.has(difatSec) &&
     difatGuard++ < numDifatSectors + 2
   ) {
+    difatSeen.add(difatSec);
     const off = sectorOffset(difatSec);
     if (off + sectorSize > oleBytes.length) break;
     const perSector = sectorSize / 4 - 1;
@@ -115,18 +121,18 @@ export function extractEquationNativeStream(oleBytes: Uint8Array): Uint8Array | 
     return out;
   };
 
-  const dirBytes = readChain(firstDirSector);
+  const dirBytes = readChain(firstDirSector, oleBytes.length);
   if (dirBytes.length < 128) return null;
 
   // Root entry (index 0) provides the Mini Stream container
   const rootStart = readU32LE(dirBytes, 116);
-  const rootSize = readU32LE(dirBytes, 120);
+  const rootSize = Math.min(readU32LE(dirBytes, 120), oleBytes.length);
   const miniStream =
     rootStart < 0xfffffffa && rootSize > 0 ? readChain(rootStart, rootSize) : new Uint8Array(0);
 
   let miniFat = new Uint32Array(0);
   if (firstMiniFatSector < 0xfffffffa) {
-    const mfBytes = readChain(firstMiniFatSector);
+    const mfBytes = readChain(firstMiniFatSector, oleBytes.length);
     miniFat = new Uint32Array(Math.floor(mfBytes.length / 4));
     for (let i = 0; i < miniFat.length; i++) {
       miniFat[i] = readU32LE(mfBytes, i * 4);
@@ -134,12 +140,13 @@ export function extractEquationNativeStream(oleBytes: Uint8Array): Uint8Array | 
   }
 
   const readMiniChain = (startMiniSec: number, size: number): Uint8Array => {
-    const out = new Uint8Array(size);
+    const safeSize = Math.min(size, miniStream.length);
+    const out = new Uint8Array(safeSize);
     let cur = startMiniSec;
     let pos = 0;
     const seen = new Set<number>();
     while (
-      pos < size &&
+      pos < safeSize &&
       cur !== ENDOFCHAIN &&
       cur !== FREESECT &&
       cur < miniFat.length &&
@@ -148,7 +155,7 @@ export function extractEquationNativeStream(oleBytes: Uint8Array): Uint8Array | 
       seen.add(cur);
       const off = cur * miniSectorSize;
       if (off >= miniStream.length) break;
-      const take = Math.min(miniSectorSize, size - pos, miniStream.length - off);
+      const take = Math.min(miniSectorSize, safeSize - pos, miniStream.length - off);
       out.set(miniStream.subarray(off, off + take), pos);
       pos += take;
       cur = miniFat[cur]!;
@@ -225,6 +232,8 @@ const KNOWN_FUNCS = new Set([
   'gcd',
   'lcm',
 ]);
+
+const KNOWN_FUNCS_SORTED = Array.from(KNOWN_FUNCS).sort((a, b) => b.length - a.length);
 
 const MTEF_OPERATORS = new Set([
   '+',
@@ -316,6 +325,19 @@ function rowToMathmlAndDisp(node: AstNode): { mml: string; disp: string; singleN
 
       while (i < items.length) {
         const cur = items[i]!;
+        if (
+          cur.kind === 'script' &&
+          cur.preceding &&
+          cur.base.kind === 'row' &&
+          cur.base.items.length === 0 &&
+          i + 1 < items.length
+        ) {
+          const r = rowToMathmlAndDisp({ ...cur, base: items[i + 1]! });
+          mmlParts.push(r.mml);
+          disp += r.disp;
+          i += 2;
+          continue;
+        }
         if (cur.kind !== 'char') {
           const r = rowToMathmlAndDisp(cur);
           mmlParts.push(r.mml);
@@ -324,32 +346,38 @@ function rowToMathmlAndDisp(node: AstNode): { mml: string; disp: string; singleN
           continue;
         }
 
-        // Merge consecutive digits into one `<mn>`
-        if (/^[0-9.]$/.test(cur.ch)) {
+        // Merge consecutive digits into one `<mn>` (safely handles leading `.5` and standalone `.`)
+        if (
+          /^[0-9]$/.test(cur.ch) ||
+          (cur.ch === '.' &&
+            i + 1 < items.length &&
+            items[i + 1]!.kind === 'char' &&
+            /^[0-9]$/.test((items[i + 1] as { ch: string }).ch))
+        ) {
           let j = i;
           let num = '';
           while (j < items.length) {
             const it = items[j]!;
-            if (it.kind === 'char' && (/^[0-9]$/.test(it.ch) || (it.ch === '.' && num.length > 0 && !num.includes('.')))) {
+            if (it.kind === 'char' && (/^[0-9]$/.test(it.ch) || (it.ch === '.' && !num.includes('.')))) {
               num += it.ch;
               j++;
             } else {
               break;
             }
           }
-          if (num === '.') {
-            mmlParts.push('<mo>.</mo>');
-            disp += '.';
-            i++;
-          } else {
-            mmlParts.push(`<mn>${num}</mn>`);
-            disp += num;
-            i = j;
-          }
+          mmlParts.push(`<mn>${num}</mn>`);
+          disp += num;
+          i = j;
+          continue;
+        }
+        if (cur.ch === '.') {
+          mmlParts.push('<mo>.</mo>');
+          disp += '.';
+          i++;
           continue;
         }
 
-        // Merge consecutive ASCII letters for known functions (`sin`, `log`) or uppercase geometry (`AC`, `ABD`)
+        // Merge consecutive ASCII letters for known functions (`sin`, `sinh`, `log`) or uppercase geometry (`AC`, `ABD`)
         if (/^[A-Za-z]$/.test(cur.ch)) {
           let j = i;
           let word = '';
@@ -357,7 +385,7 @@ function rowToMathmlAndDisp(node: AstNode): { mml: string; disp: string; singleN
             word += (items[j] as { ch: string }).ch;
             j++;
           }
-          const matchedFunc = Array.from(KNOWN_FUNCS).find((f) => word === f || word.startsWith(f));
+          const matchedFunc = KNOWN_FUNCS_SORTED.find((f) => word === f || word.startsWith(f));
           if (matchedFunc && (items[i] as { isFunctionName?: boolean }).isFunctionName !== false) {
             mmlParts.push(`<mi>${matchedFunc}</mi>`);
             disp += matchedFunc;
@@ -479,7 +507,7 @@ function rowToMathmlAndDisp(node: AstNode): { mml: string; disp: string; singleN
 
     case 'over': {
       const b = rowToMathmlAndDisp(node.base);
-      const bMml = b.singleNode ? b.mml : `<mrow>${b.mml}</mrow>`;
+      const bMml = b.mml ? (b.singleNode ? b.mml : `<mrow>${b.mml}</mrow>`) : '<mrow></mrow>';
       return {
         mml: `<mover accent="true">${bMml}<mo>${escapeXml(node.over)}</mo></mover>`,
         disp: b.disp,
@@ -489,7 +517,7 @@ function rowToMathmlAndDisp(node: AstNode): { mml: string; disp: string; singleN
 
     case 'under': {
       const b = rowToMathmlAndDisp(node.base);
-      const bMml = b.singleNode ? b.mml : `<mrow>${b.mml}</mrow>`;
+      const bMml = b.mml ? (b.singleNode ? b.mml : `<mrow>${b.mml}</mrow>`) : '<mrow></mrow>';
       return {
         mml: `<munder accentunder="true">${bMml}<mo>${escapeXml(node.under)}</mo></munder>`,
         disp: b.disp,
@@ -526,7 +554,7 @@ function rowToMathmlAndDisp(node: AstNode): { mml: string; disp: string; singleN
       const b = rowToMathmlAndDisp(node.base);
       const sub = node.sub ? rowToMathmlAndDisp(node.sub) : null;
       const sup = node.sup ? rowToMathmlAndDisp(node.sup) : null;
-      const bMml = b.singleNode ? b.mml : `<mrow>${b.mml}</mrow>`;
+      const bMml = b.mml ? (b.singleNode ? b.mml : `<mrow>${b.mml}</mrow>`) : '<mrow></mrow>';
       if (sub?.mml && sup?.mml) {
         return {
           mml: `<munderover>${bMml}${sub.singleNode ? sub.mml : `<mrow>${sub.mml}</mrow>`}${sup.singleNode ? sup.mml : `<mrow>${sup.mml}</mrow>`}</munderover>`,
@@ -664,11 +692,14 @@ class BinaryCursor {
   }
 }
 
+const MAX_MTEF_DEPTH = 64;
+
 function mapMtCodeAndFont(
   code: number,
   typeface: number,
   fontName: string | undefined,
   encName: string | undefined,
+  isUnicodeMtCode = false,
 ): string {
   const fnLower = (fontName ?? '').toLowerCase();
   const encLower = (encName ?? '').toLowerCase();
@@ -686,7 +717,7 @@ function mapMtCodeAndFont(
     return code >= 0xef04 ? ' ' : '';
   }
 
-  if (code > 0 && code < 0x100) {
+  if (!isUnicodeMtCode && code > 0 && code < 0x100) {
     if (isSymbolStyle) {
       return decodeSymbolFontCode(code);
     }
@@ -776,8 +807,9 @@ function parseMtefV3(cur: BinaryCursor): AstNode {
     return node;
   };
 
-  const readObjectList = (isLineContainer = false): AstNode[] => {
+  const readObjectList = (isLineContainer = false, depth = 0): AstNode[] => {
     const items: AstNode[] = [];
+    if (depth >= MAX_MTEF_DEPTH) return items;
     while (!cur.eof) {
       const tag = cur.u8();
       const type = tag & 0x0f;
@@ -796,7 +828,7 @@ function parseMtefV3(cur: BinaryCursor): AstNode {
           // xfNULL -> placeholder line with NO object list and NO END
           items.push({ kind: 'row', items: [] });
         } else {
-          items.push({ kind: 'row', items: readObjectList(true) });
+          items.push({ kind: 'row', items: readObjectList(true, depth + 1) });
         }
       } else if (type === 2) {
         // CHAR (opt: 0x8=nudge, 0x2=xfEMBELL, 0x1=xfAUTO)
@@ -805,7 +837,7 @@ function parseMtefV3(cur: BinaryCursor): AstNode {
         const tface = rawTface - 128;
         const charCode = cur.u16();
         const fontName = tface < 0 ? fontNames.get(-tface) : undefined;
-        const mapped = mapMtCodeAndFont(charCode, tface, fontName, undefined);
+        const mapped = mapMtCodeAndFont(charCode, tface, fontName, undefined, false);
         const charNode: AstNode = (opt & 0x2) ? readEmbellList(mapped) : { kind: 'char', ch: mapped };
         if (mapped || charNode.kind !== 'char') {
           items.push(charNode);
@@ -816,7 +848,7 @@ function parseMtefV3(cur: BinaryCursor): AstNode {
         const sel = cur.u8();
         const variation = cur.u8();
         cur.u8(); // template-specific options
-        const subItems = readObjectList(false);
+        const subItems = readObjectList(false, depth + 1);
         applyTemplateV3(items, sel, variation, subItems);
       } else if (type === 4) {
         // PILE
@@ -824,7 +856,7 @@ function parseMtefV3(cur: BinaryCursor): AstNode {
         cur.u8(); // halign
         cur.u8(); // valign
         if (opt & 0x2) skipRulerV3();
-        const lines = readObjectList(false);
+        const lines = readObjectList(false, depth + 1);
         items.push({ kind: 'pile', lines });
       } else if (type === 5) {
         // MATRIX
@@ -837,7 +869,7 @@ function parseMtefV3(cur: BinaryCursor): AstNode {
         const rowPartBytes = Math.ceil(((rows + 1) * 2) / 8);
         const colPartBytes = Math.ceil(((cols + 1) * 2) / 8);
         for (let k = 0; k < rowPartBytes + colPartBytes; k++) cur.u8();
-        const cells = readObjectList(false);
+        const cells = readObjectList(false, depth + 1);
         items.push({ kind: 'matrix', rows, cols, cells });
       } else if (type === 7) {
         skipRulerBodyV3();
@@ -1006,13 +1038,13 @@ function parseMtefV5(cur: BinaryCursor): AstNode {
   const skipRulerV5 = () => {
     const type = cur.u8();
     if (type === 7) {
-      cur.u8(); // opt
       skipRulerBodyV5();
     }
   };
 
-  const readObjectList = (isLineContainer = false): AstNode[] => {
+  const readObjectList = (isLineContainer = false, depth = 0): AstNode[] => {
     const items: AstNode[] = [];
+    if (depth >= MAX_MTEF_DEPTH) return items;
     while (!cur.eof) {
       const type = cur.u8();
       if (type === 0) break;
@@ -1037,6 +1069,12 @@ function parseMtefV5(cur: BinaryCursor): AstNode {
         // Future expansion record
         const skipLen = cur.mtefUint();
         for (let k = 0; k < skipLen; k++) cur.u8();
+        continue;
+      }
+
+      if (type === 7) {
+        // RULER (no opt byte in MTEF v5!)
+        skipRulerBodyV5();
         continue;
       }
 
@@ -1090,7 +1128,7 @@ function parseMtefV5(cur: BinaryCursor): AstNode {
           // mtefOPT_LINE_NULL -> no object list, no END
           items.push({ kind: 'row', items: [] });
         } else {
-          items.push({ kind: 'row', items: readObjectList(true) });
+          items.push({ kind: 'row', items: readObjectList(true, depth + 1) });
         }
       } else if (type === 2) {
         // CHAR
@@ -1102,7 +1140,7 @@ function parseMtefV5(cur: BinaryCursor): AstNode {
         const fontRec = typeface < 0 ? fonts[-typeface] : undefined;
         const encName = fontRec ? encodings[fontRec.encIdx] : undefined;
         const rawCode = mtcode !== 0 ? mtcode : enc16 !== 0 ? enc16 : enc8;
-        const mapped = mapMtCodeAndFont(rawCode, typeface, fontRec?.name, encName);
+        const mapped = mapMtCodeAndFont(rawCode, typeface, fontRec?.name, encName, mtcode !== 0);
         const charNode: AstNode =
           (opt & 0x01)
             ? readEmbellList(mapped)
@@ -1117,7 +1155,7 @@ function parseMtefV5(cur: BinaryCursor): AstNode {
         const var1 = cur.u8();
         const variation = (var1 & 0x80) ? (var1 & 0x7f) | (cur.u8() << 8) : var1;
         cur.u8(); // template-specific options
-        const sub = readObjectList(false);
+        const sub = readObjectList(false, depth + 1);
         applyTemplateV5(items, sel, variation, sub);
       } else if (type === 4) {
         // PILE
@@ -1125,7 +1163,7 @@ function parseMtefV5(cur: BinaryCursor): AstNode {
         cur.u8();
         cur.u8();
         if (opt & 0x02) skipRulerV5();
-        const lines = readObjectList(false);
+        const lines = readObjectList(false, depth + 1);
         items.push({ kind: 'pile', lines });
       } else if (type === 5) {
         // MATRIX
@@ -1138,10 +1176,8 @@ function parseMtefV5(cur: BinaryCursor): AstNode {
         const rowPartBytes = Math.ceil(((rows + 1) * 2) / 8);
         const colPartBytes = Math.ceil(((cols + 1) * 2) / 8);
         for (let k = 0; k < rowPartBytes + colPartBytes; k++) cur.u8();
-        const cells = readObjectList(false);
+        const cells = readObjectList(false, depth + 1);
         items.push({ kind: 'matrix', rows, cols, cells });
-      } else if (type === 7) {
-        skipRulerBodyV5();
       } else if (isLineContainer) {
         break;
       }

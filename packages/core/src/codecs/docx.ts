@@ -197,10 +197,15 @@ export function extractRichDocx(bytes: Uint8Array): ExtractedDocxResult {
       oleCache.set(zipPath, null);
       return null;
     }
-    const mtef = extractEquationNativeStream(oleBytes);
-    const decoded = mtef ? mtefBytesToMath(mtef) : null;
-    oleCache.set(zipPath, decoded);
-    return decoded;
+    try {
+      const mtef = extractEquationNativeStream(oleBytes);
+      const decoded = mtef ? mtefBytesToMath(mtef) : null;
+      oleCache.set(zipPath, decoded);
+      return decoded;
+    } catch {
+      oleCache.set(zipPath, null);
+      return null;
+    }
   };
 
   let mathCount = 0;
@@ -215,6 +220,7 @@ export function extractRichDocx(bytes: Uint8Array): ExtractedDocxResult {
   const collectParagraphs = (node: XmlElementNode, insideParagraph: boolean) => {
     for (const child of node.children) {
       if (child.kind !== 'element') continue;
+      if (child.localName === 'del' || child.localName === 'moveFrom') continue;
       if (child.localName === 'AlternateContent') {
         const choice = findChild(child, 'Choice');
         if (choice) {
@@ -243,7 +249,9 @@ export function extractRichDocx(bytes: Uint8Array): ExtractedDocxResult {
     if (jcVal === 'center') align = 'center';
     else if (jcVal === 'right') align = 'right';
 
-    const hasPageBreakBefore = Boolean(pPr && findChild(pPr, 'pageBreakBefore'));
+    const pbEl = pPr ? findChild(pPr, 'pageBreakBefore') : undefined;
+    const pbVal = (pbEl ? getAttr(pbEl, 'w:val') ?? getAttr(pbEl, 'val') : undefined)?.toLowerCase();
+    let hasPageBreakBefore = Boolean(pbEl && pbVal !== '0' && pbVal !== 'false' && pbVal !== 'off');
 
     let curSegments: ImportedSegment[] = [];
     let hasInlinePageBreakEmpty = false;
@@ -256,6 +264,7 @@ export function extractRichDocx(bytes: Uint8Array): ExtractedDocxResult {
         pageBreakBefore: forcePageBreakBefore ? true : undefined,
         segments: merged,
       });
+      hasPageBreakBefore = false;
       curSegments = [];
     };
 
@@ -265,7 +274,8 @@ export function extractRichDocx(bytes: Uint8Array): ExtractedDocxResult {
         const ln = child.localName;
 
         // Skip nested paragraphs (e.g. textbox content inside drawing — already collected independently)
-        if (ln === 'p') continue;
+        // and skip Track Changes deleted/moved-from runs
+        if (ln === 'p' || ln === 'del' || ln === 'moveFrom') continue;
 
         if (ln === 'AlternateContent') {
           const choice = findChild(child, 'Choice');
@@ -342,7 +352,7 @@ export function extractRichDocx(bytes: Uint8Array): ExtractedDocxResult {
             if (rChild.kind !== 'element') continue;
             const rln = rChild.localName;
 
-            if (rln === 't' || rln === 'delText') {
+            if (rln === 't') {
               let txt = getTextContent(rChild);
               if (fmt.isSymbolFont) {
                 txt = decodeSymbolFontString(txt);

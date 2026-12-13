@@ -156,16 +156,15 @@ function alignLine(braille: string, width: number, align: Paragraph['align']): s
   return BRAILLE_BLANK.repeat(slack) + trimmed;
 }
 
+function clampFiniteInt(val: unknown, fallback: number, min: number, max: number): number {
+  const num = typeof val === 'number' && Number.isFinite(val) ? Math.floor(val) : fallback;
+  return Math.max(min, Math.min(max, num));
+}
+
 function wrapParagraph(para: Paragraph, layout: PageLayout): Array<{ braille: string; print: string }> {
-  const width = Math.max(10, layout.width);
-  const firstIndent = Math.max(
-    0,
-    Math.min(width - 4, para.firstLineIndent ?? layout.defaultIndent),
-  );
-  const hangIndent = Math.max(
-    0,
-    Math.min(width - 4, para.hangingIndent ?? layout.defaultHangingIndent),
-  );
+  const width = clampFiniteInt(layout.width, 40, 10, 120);
+  const firstIndent = clampFiniteInt(para.firstLineIndent ?? layout.defaultIndent, 0, 0, width - 4);
+  const hangIndent = clampFiniteInt(para.hangingIndent ?? layout.defaultHangingIndent, 0, 0, width - 4);
 
   // Collect all indivisible atomic units across phrases
   const units: AtomicUnit[] = [];
@@ -265,8 +264,8 @@ function renderHeaderOrFooter(
  */
 export function formatDocument(doc: BxbDocument): FormatResult {
   const { layout, paragraphs } = doc;
-  const width = Math.max(10, layout.width);
-  const height = Math.max(5, layout.height);
+  const width = clampFiniteInt(layout.width, 40, 10, 120);
+  const height = clampFiniteInt(layout.height, 26, 5, 80);
 
   const hasHeader =
     Boolean(layout.headerLeft || layout.headerCenter || layout.headerRight) ||
@@ -344,9 +343,12 @@ export function formatDocument(doc: BxbDocument): FormatResult {
     }
 
     const wrapped = wrapParagraph(para, layout);
+    if (currentBody.length >= bodyLinesPerPage) {
+      finalizePage();
+    }
     const startPage = pages.length + 1;
     const startLineInPage = (hasHeader ? 1 : 0) + currentBody.length + 1;
-    const startCol = (para.firstLineIndent ?? layout.defaultIndent) + 1;
+    const startCol = clampFiniteInt(para.firstLineIndent ?? layout.defaultIndent, 0, 0, width - 4) + 1;
     paragraphLocations.push({
       page: startPage,
       line: startLineInPage,

@@ -67,15 +67,51 @@ export interface TableUpdateCheckResult {
   remoteManifest: TablesManifest;
 }
 
-/** Compare dotted semantic version strings (e.g. "7.0.2" > "7.0.1", "3.41.0" > "3.40.0"). */
+function splitSemver(v: string): { core: number[]; pre: string[] | null } {
+  const cleaned = v.trim().replace(/^[vV]/, '');
+  const dashIdx = cleaned.indexOf('-');
+  const coreStr = dashIdx >= 0 ? cleaned.slice(0, dashIdx) : cleaned;
+  const preStr = dashIdx >= 0 ? cleaned.slice(dashIdx + 1).trim() : '';
+  const core = coreStr.split('.').map((x) => {
+    const n = parseInt(x, 10);
+    return Number.isFinite(n) ? n : 0;
+  });
+  const pre = preStr ? preStr.split('.').filter(Boolean) : null;
+  return { core, pre };
+}
+
+/** Compare SemVer strings (handles `v` prefix and pre-release ordering: `3.41.0-beta.1 < 3.41.0`). */
 export function compareVersions(a: string, b: string): number {
-  const pa = a.split('.').map((x) => parseInt(x, 10) || 0);
-  const pb = b.split('.').map((x) => parseInt(x, 10) || 0);
-  const len = Math.max(pa.length, pb.length);
+  const sa = splitSemver(a);
+  const sb = splitSemver(b);
+  const len = Math.max(sa.core.length, sb.core.length);
   for (let i = 0; i < len; i++) {
-    const va = pa[i] ?? 0;
-    const vb = pb[i] ?? 0;
+    const va = sa.core[i] ?? 0;
+    const vb = sb.core[i] ?? 0;
     if (va !== vb) return va > vb ? 1 : -1;
+  }
+  if (!sa.pre && !sb.pre) return 0;
+  if (!sa.pre && sb.pre) return 1;
+  if (sa.pre && !sb.pre) return -1;
+  const pa = sa.pre!;
+  const pb = sb.pre!;
+  const preLen = Math.max(pa.length, pb.length);
+  for (let i = 0; i < preLen; i++) {
+    const ia = pa[i];
+    const ib = pb[i];
+    if (ia === undefined) return -1;
+    if (ib === undefined) return 1;
+    const numA = /^\d+$/.test(ia) ? Number(ia) : null;
+    const numB = /^\d+$/.test(ib) ? Number(ib) : null;
+    if (numA !== null && numB !== null) {
+      if (numA !== numB) return numA > numB ? 1 : -1;
+    } else if (numA !== null) {
+      return -1;
+    } else if (numB !== null) {
+      return 1;
+    } else if (ia !== ib) {
+      return ia > ib ? 1 : -1;
+    }
   }
   return 0;
 }

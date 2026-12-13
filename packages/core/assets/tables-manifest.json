@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-11T15:16:39Z",
+  "generatedAt": "2026-12-13T17:08:35Z",
   "cantonese": {
     "id": "dimsum-cantonese-braille",
     "name": "點心粵語點字字庫",
     "version": "7.0.1",
     "sourceVersion": "7.0",
     "notes": "2026-11-21 新增粵語用字，新增香港地名，新增常用字，刪除錯字",
-    "entryCount": 235172,
+    "entryCount": 235171,
     "uniqueSingleChars": 23612,
-    "uniqueMultiCharWords": 210589,
+    "uniqueMultiCharWords": 210588,
     "url": "tables/dimsum_dict.tsv.gz",
-    "sizeBytes": 1899484,
-    "sha256": "7a771057a699d078a351fb28bac366489ffc6958a57c83639040fbfeea18fb07"
+    "sizeBytes": 1899474,
+    "sha256": "a863dbd0a94628ded5d6c107ac09985dd8b0a7d7f4f9c473d5f99db937e50fad"
   },
   "english": {
     "id": "liblouis-english-tables",
@@ -56,8 +56,8 @@
     "name": "DAISY MathCAT UEB 數學點字引擎",
     "version": "0.7.8",
     "wasmUrl": "mathcat/mathcat.wasm",
-    "wasmSizeBytes": 2401633,
-    "wasmSha256": "385dd812d05bfc909606d9b8efff34bd9d2630511f3d5234e88a9cea2f787994",
+    "wasmSizeBytes": 2401620,
+    "wasmSha256": "e98dc9ee8ab2263b38acbed08758cfe4a3deeaa4b38477e28a0a113861bdd4c0",
     "license": "MIT",
     "upstream": "https://github.com/NSoiffer/MathCAT"
   }

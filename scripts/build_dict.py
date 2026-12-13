@@ -219,8 +219,8 @@ def build(verify: bool = True) -> dict:
                 code = replacement
                 stats["fixed_explicit"] += 1
 
-            # 4. Drop pure punctuation single-char rows (handled by dedicated punctuation rules)
-            if len(word) == 1 and not is_cjk(word[0]):
+            # 4. Drop pure non-CJK rows (e.g. single or multi-char punctuation handled by dedicated punctuation rules)
+            if not any(is_cjk(ch) for ch in word):
                 stats["dropped_non_cjk_punct"] += 1
                 continue
 

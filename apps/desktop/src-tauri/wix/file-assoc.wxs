@@ -42,7 +42,7 @@
           <RegistryValue Type="string" Name="DimsumBrailleTranscribe.brf" Value="" />
         </RegistryKey>
         <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.brf">
-          <RegistryValue Type="string" Value="格式化點字檔 (.brf)" />
+          <RegistryValue Type="string" Value="已排版點字檔 (.brf)" />
         </RegistryKey>
         <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.brf\DefaultIcon">
           <RegistryValue Type="string" Value="&quot;[!Path]&quot;,0" />
@@ -55,7 +55,7 @@
           <RegistryValue Type="string" Name="DimsumBrailleTranscribe.brl" Value="" />
         </RegistryKey>
         <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.brl">
-          <RegistryValue Type="string" Value="Unicode 點字檔 (.brl)" />
+          <RegistryValue Type="string" Value="未排版點字檔 (.brl)" />
         </RegistryKey>
         <RegistryKey Root="HKLM" Key="Software\Classes\DimsumBrailleTranscribe.brl\DefaultIcon">
           <RegistryValue Type="string" Value="&quot;[!Path]&quot;,0" />

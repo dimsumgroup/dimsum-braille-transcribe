@@ -128,6 +128,7 @@ export function translateCantoneseReverse(
   maxCandidates = 10,
 ): ReverseTranslationResult {
   const known = dict.getKnownSyllablesSet();
+  const rawAscii = unicodeBrailleToAscii(brailleInput, false);
   const stream = segmentCantoneseBraille(brailleInput, known);
   const phrases: PhraseToken[] = [];
 
@@ -144,7 +145,7 @@ export function translateCantoneseReverse(
       sylBuffer.push(tok.ascii);
     } else if (tok.kind === 'punct') {
       flushSyllables();
-      const rawSlice = unicodeBrailleToAscii(brailleInput, false).slice(tok.start, tok.end);
+      const rawSlice = rawAscii.slice(tok.start, tok.end);
       const brl = asciiToUnicodeBraille(rawSlice);
       phrases.push({
         id: nextId('ph'),
@@ -154,9 +155,16 @@ export function translateCantoneseReverse(
         cellsPerChar: [brl.length],
       });
     } else if (tok.kind === 'space') {
-      // Word/clause separator space in Cantonese braille: flush syllable buffer so multi-word
-      // matching doesn't cross explicit user spaces, and preserve space only if surrounded by spaces
       flushSyllables();
+      const rawSlice = rawAscii.slice(tok.start, tok.end);
+      const brl = asciiToUnicodeBraille(rawSlice || ' ');
+      phrases.push({
+        id: nextId('ph'),
+        text: ' '.repeat(brl.length),
+        braille: brl,
+        mode: 'C',
+        cellsPerChar: Array(brl.length).fill(1),
+      });
     } else {
       flushSyllables();
       const brl = asciiToUnicodeBraille(tok.ascii);

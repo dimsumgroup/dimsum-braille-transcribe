@@ -21,20 +21,26 @@ export type XmlNode = XmlElementNode | XmlTextNode;
 
 export function decodeXmlEntities(str: string): string {
   if (!str.includes('&')) return str;
-  return str
-    .replace(/&apos;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
-      const cp = parseInt(hex, 16);
-      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : _;
-    })
-    .replace(/&#([0-9]+);/g, (_, dec) => {
-      const cp = parseInt(dec, 10);
-      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : _;
-    })
-    .replace(/&amp;/g, '&');
+  return str.replace(/&(?:apos|quot|lt|gt|amp|#x[0-9a-fA-F]+|#[0-9]+);/g, (m) => {
+    switch (m) {
+      case '&apos;':
+        return "'";
+      case '&quot;':
+        return '"';
+      case '&lt;':
+        return '<';
+      case '&gt;':
+        return '>';
+      case '&amp;':
+        return '&';
+      default: {
+        const cp = m.startsWith('&#x')
+          ? parseInt(m.slice(3, -1), 16)
+          : parseInt(m.slice(2, -1), 10);
+        return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+      }
+    }
+  });
 }
 
 export function escapeXml(str: string): string {

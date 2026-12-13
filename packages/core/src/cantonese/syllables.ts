@@ -207,10 +207,11 @@ export function segmentCantoneseBraille(
 
     // 2. Unambiguous single-cell punctuation (= 。, - ，, ^ 、)
     if (ch === '=') {
-      tokens.push({ kind: 'punct', ascii: '=', start: i, end: i + 1, punctText: '。' });
+      const start = i;
       i++;
       // Consume optional single space following 。
       if (i < n && ascii[i] === ' ') i++;
+      tokens.push({ kind: 'punct', ascii: '=', start, end: i, punctText: '。' });
       continue;
     }
     if (ch === '-') {
@@ -218,11 +219,10 @@ export function segmentCantoneseBraille(
       i++;
       continue;
     }
-    if (ch === '^' && (i === 0 || !CANTONESE_INITIALS.has(ascii[i - 1]!))) {
-      // Wait: '^' is ALSO rime 'aan' (e.g. 辦 p^1, 山 s^). If preceded by initial it was already consumed!
-      // When standing alone (not followed by a tone marker), '^' is '、' (unless '^ ' zero-initial 晏? No, 晏 is ^@).
+    if (ch === '^') {
+      // At a token boundary (previous syllable already consumed), '^' is '、' unless it starts a zero-initial syllable (followed by a tone marker or space when '^' is a known 1-cell syllable).
       const nxt = ascii[i + 1];
-      if (!nxt || !CANTONESE_TONES.has(nxt)) {
+      if ((!nxt || !CANTONESE_TONES.has(nxt)) && !(nxt === ' ' && knownSyllables.has('^'))) {
         tokens.push({ kind: 'punct', ascii: '^', start: i, end: i + 1, punctText: '、' });
         i++;
         continue;
@@ -235,12 +235,13 @@ export function segmentCantoneseBraille(
       // If followed by a space, e.g. `8 ` or `< `, could be a zero-initial syllable (like 哀 `< ` or 甕 `8`)
       // Only treat as opening punct if NOT followed by space and NOT followed by a tone marker
       if (nxt !== undefined && nxt !== ' ' && !CANTONESE_TONES.has(nxt)) {
-        // Remove the leading space token that was used only as an opening-punct marker
+        // Absorb the leading space token into this opening-punct token so its braille retains the blank cell
+        let start = i;
         if (tokens.length > 0 && tokens[tokens.length - 1]!.kind === 'space') {
-          tokens.pop();
+          start = tokens.pop()!.start;
         }
         const punctText = ch === '8' ? '「' : ch === '7' ? '（' : '《';
-        tokens.push({ kind: 'punct', ascii: ch, start: i, end: i + 1, punctText });
+        tokens.push({ kind: 'punct', ascii: ch, start, end: i + 1, punctText });
         i++;
         continue;
       }
@@ -258,8 +259,6 @@ export function segmentCantoneseBraille(
       nextCh === '7' ||
       nextCh === '!';
     if (atBoundary && (ch === '0' || ch === '7' || ch === '!' || ch === '8' || ch === '3' || ch === '5' || ch === '>')) {
-      // Distinguish `0` (」), `7` (）), `>` (》), `3` (：), `5` (；), `!` (！), `8` (？) from 1-cell syllables
-      // Note: 1-cell zero-initial syllables exist for `!` (豌), `3` (央? no, 央 is j3), `5` (鴨? no, 鴨 is p), `0` (none), `7` (none), `8` (none), `>` (none).
       const punctMap: Record<string, string> = {
         '0': '」',
         '7': '）',
@@ -269,13 +268,12 @@ export function segmentCantoneseBraille(
         '5': '；',
         '>': '》',
       };
-      // Only treat `!` as punct if not preceded by space-only context? Actually `! ` at sentence end or after clause is ！
-      // Check if it's NOT a known 1-cell syllable OR if it's strongly punctuation (0, 7, 8, 3, 5, >, !)
       const isPurePunctCell = ch === '0' || ch === '7' || ch === '8' || ch === '3' || ch === '5' || ch === '>' || ch === '!';
       if (isPurePunctCell && !(ch === '!' && nextCh === ' ' && knownSyllables.has('!') && i + 2 < n && ascii[i + 2] !== ' ')) {
-        tokens.push({ kind: 'punct', ascii: ch, start: i, end: i + 1, punctText: punctMap[ch]! });
+        const start = i;
         i++;
         if (i < n && ascii[i] === ' ') i++;
+        tokens.push({ kind: 'punct', ascii: ch, start, end: i, punctText: punctMap[ch]! });
         continue;
       }
     }

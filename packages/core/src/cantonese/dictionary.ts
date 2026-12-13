@@ -81,8 +81,9 @@ export class CantoneseDictionary {
       const entry: LexiconEntry = { word, syllables, rank, source: 'base' };
       entryCount++;
 
-      if (word.length > maxWordLen) maxWordLen = word.length;
-      if (word.length === 1) singleChars.add(word);
+      const charLen = Array.from(word).length;
+      if (charLen > maxWordLen) maxWordLen = charLen;
+      if (charLen === 1) singleChars.add(word);
 
       let fList = forward.get(word);
       if (!fList) {
@@ -140,19 +141,31 @@ export class CantoneseDictionary {
     const hasUnicodeBraille = Array.from(trimmed).some((ch) => isUnicodeBrailleChar(ch));
     const ascii = hasUnicodeBraille ? unicodeBrailleToAscii(trimmed, false) : trimmed.toLowerCase();
 
-    // If space-separated syllables already match word length, use directly!
+    // Reject blank-only Braille input (e.g. '⠀' -> ' ')
+    const compact = ascii.replace(/\s+/g, '');
+    if (!compact) return [];
+
+    const charLen = Array.from(word).length;
+
+    // If space-separated syllables already match code-point count, use directly!
     const parts = ascii.split(/\s+/).filter(Boolean);
-    if (parts.length === word.length) {
+    if (parts.length === charLen) {
       return parts;
     }
 
-    // If single character, entire non-space string is its syllable
-    if (word.length === 1) {
-      return [ascii.replace(/\s+/g, '')];
+    // If single character (including astral CJK Ext-B+), entire non-space string is its syllable
+    if (charLen === 1) {
+      return [compact];
+    }
+
+    // For multi-char pasted Unicode Braille containing mandatory zero-initial blank cells (e.g. `⠝⠀⠝⠴⠄⠇⠧⠂`),
+    // preserve single internal spaces rather than stripping them.
+    if (hasUnicodeBraille && /\s/.test(ascii.trim())) {
+      return [ascii.trim().replace(/\s+/g, ' ')];
     }
 
     // Otherwise keep as a single phrase token (exact custom override)
-    return [ascii.replace(/\s+/g, '')];
+    return [compact];
   }
 
   private rebuildCustomIndex(): void {
@@ -176,7 +189,8 @@ export class CantoneseDictionary {
         if (syllables.length === 0) continue;
 
         const entry: LexiconEntry = { word, syllables, rank: baseRank + i, source };
-        if (word.length > maxLen) maxLen = word.length;
+        const charLen = Array.from(word).length;
+        if (charLen > maxLen) maxLen = charLen;
 
         let fList = forward.get(word);
         if (!fList) {

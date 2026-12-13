@@ -153,13 +153,29 @@ function extractClipboardMathTextFromHtml(html: string): string | null {
   s = s.replace(/<br\s*\/?>/gi, '\n');
   s = s.replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n');
   s = s.replace(/<[^>]+>/g, '');
-  s = s
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&');
+  s = s.replace(/&(?:nbsp|lt|gt|quot|apos|amp|#x[0-9a-fA-F]+|#[0-9]+);/gi, (m) => {
+    const lower = m.toLowerCase();
+    switch (lower) {
+      case '&nbsp;':
+        return ' ';
+      case '&lt;':
+        return '<';
+      case '&gt;':
+        return '>';
+      case '&quot;':
+        return '"';
+      case '&apos;':
+        return "'";
+      case '&amp;':
+        return '&';
+      default: {
+        const cp = lower.startsWith('&#x')
+          ? parseInt(lower.slice(3, -1), 16)
+          : parseInt(lower.slice(2, -1), 10);
+        return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+      }
+    }
+  });
   const lines = s
     .split(/\r?\n/)
     .map((line) => line.replace(/[ \t]{2,}/g, ' ').trim())
@@ -267,6 +283,14 @@ export function App() {
   const activeDialogRef = useRef<ActiveDialog>(null);
   const dirtyRef = useRef(false);
   const hasTextContentRef = useRef(false);
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  const pendingImportedFileRef = useRef<{
+    bytes: Uint8Array;
+    name: string;
+    path?: string;
+    handle?: WebFileSystemFileHandle | null;
+  } | null>(null);
 
   // CJK IME composition state (prevents React controlled updates from aborting Chinese IME composition)
   const isTextComposingRef = useRef(false);
@@ -455,14 +479,14 @@ export function App() {
   const commitDocument = useCallback(
     (updater: (prev: BxbDocument) => BxbDocument, markDirty = true) => {
       hasUserInteractedRef.current = true;
-      setDoc((prev) => {
-        const next = updater(prev);
-        if (next === prev) return prev;
-        setUndoStack((s) => [...s.slice(-49), prev]);
-        setRedoStack([]);
-        if (markDirty) setDirty(true);
-        return next;
-      });
+      const prev = docRef.current;
+      const next = updater(prev);
+      if (next === prev) return;
+      docRef.current = next;
+      setDoc(next);
+      setUndoStack((s) => [...s.slice(-49), prev]);
+      setRedoStack([]);
+      if (markDirty) setDirty(true);
     },
     [],
   );
@@ -475,30 +499,34 @@ export function App() {
   }, []);
 
   const handleUndo = useCallback(() => {
-    setUndoStack((stack) => {
-      if (stack.length === 0) return stack;
-      const previous = stack[stack.length - 1]!;
-      clearEditorDrafts();
-      setRedoStack((r) => [...r, doc]);
-      setDoc(previous);
-      setDirty(true);
-      announce('已復原上一步');
-      return stack.slice(0, -1);
-    });
-  }, [doc, announce, clearEditorDrafts]);
+    if (undoStack.length === 0) return;
+    const previous = undoStack[undoStack.length - 1]!;
+    const current = docRef.current;
+    clearEditorDrafts();
+    docRef.current = previous;
+    engineService.setDocumentCustomDict(previous.customDict);
+    setUndoStack((stack) => stack.slice(0, -1));
+    setRedoStack((r) => [...r, current]);
+    setDoc(previous);
+    setMathExamMode(Boolean(previous.metadata.mathExamMode));
+    setDirty(true);
+    announce('已復原上一步');
+  }, [undoStack, announce, clearEditorDrafts]);
 
   const handleRedo = useCallback(() => {
-    setRedoStack((stack) => {
-      if (stack.length === 0) return stack;
-      const next = stack[stack.length - 1]!;
-      clearEditorDrafts();
-      setUndoStack((u) => [...u, doc]);
-      setDoc(next);
-      setDirty(true);
-      announce('已重做');
-      return stack.slice(0, -1);
-    });
-  }, [doc, announce, clearEditorDrafts]);
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1]!;
+    const current = docRef.current;
+    clearEditorDrafts();
+    docRef.current = next;
+    engineService.setDocumentCustomDict(next.customDict);
+    setRedoStack((stack) => stack.slice(0, -1));
+    setUndoStack((u) => [...u, current]);
+    setDoc(next);
+    setMathExamMode(Boolean(next.metadata.mathExamMode));
+    setDirty(true);
+    announce('已重做');
+  }, [redoStack, announce, clearEditorDrafts]);
 
   // --- Forward sync: Print Text Editor -> Braille Editor ---
   const handlePrintTextChange = useCallback(
@@ -866,7 +894,9 @@ export function App() {
   const doNewFile = useCallback(() => {
     const fresh = createEmptyDocument('未命名文件');
     engineService.setDocumentCustomDict([]);
+    pendingImportedFileRef.current = null;
     clearEditorDrafts();
+    docRef.current = fresh;
     setDoc(fresh);
     setMathExamMode(false);
     setUndoStack([]);
@@ -906,12 +936,17 @@ export function App() {
           mathExamMode,
         );
         clearEditorDrafts();
+        docRef.current = importedDoc;
         setDoc(importedDoc);
+        // Critical rule: .brt or other imported files MUST be saved as .bxb (never overwrite .brt)
+        const isBxb = filename.toLowerCase().endsWith('.bxb');
+        if (isBxb) {
+          setBrailleMode(importedDoc.metadata.defaultMode);
+          setEnglishSubMode(importedDoc.metadata.englishSubMode);
+        }
         setMathExamMode(Boolean(importedDoc.metadata.mathExamMode));
         setUndoStack([]);
         setRedoStack([]);
-        // Critical rule: .brt or other imported files MUST be saved as .bxb (never overwrite .brt)
-        const isBxb = filename.toLowerCase().endsWith('.bxb');
         setCurrentBxbPath(isBxb && filePath ? filePath : null);
         setCurrentWebFileHandle(isBxb && webHandle ? webHandle : null);
         setDirty(!isBxb);
@@ -927,6 +962,25 @@ export function App() {
     [brailleMode, englishSubMode, mathExamMode, announce, clearEditorDrafts],
   );
 
+  const requestOpenImportedFile = useCallback(
+    (file: {
+      bytes: Uint8Array;
+      name: string;
+      path?: string;
+      handle?: WebFileSystemFileHandle | null;
+    }) => {
+      if (dirtyRef.current) {
+        pendingImportedFileRef.current = file;
+        setUnsavedIntent('open');
+        setActiveDialog('unsaved');
+        announce('目前文件有尚未儲存的修改，請選擇是否儲存後再開啟新檔案');
+        return;
+      }
+      loadImportedBytes(file.bytes, file.name, file.path, file.handle);
+    },
+    [loadImportedBytes, announce],
+  );
+
   // If Desktop app was launched or reopened by double-clicking a .bxb / .brt / .brf file, load it once ready
   const startupFileLoadedRef = useRef(false);
   const consumePendingDesktopFile = useCallback(() => {
@@ -934,13 +988,13 @@ export function App() {
     takeDesktopStartupFile()
       .then((file) => {
         if (file) {
-          loadImportedBytes(file.bytes, file.name, file.path);
+          requestOpenImportedFile({ bytes: file.bytes, name: file.name, path: file.path });
         }
       })
       .catch(() => {
         // ignore if no pending file
       });
-  }, [desktop, engineReady, loadImportedBytes]);
+  }, [desktop, engineReady, requestOpenImportedFile]);
 
   useEffect(() => {
     if (!desktop || !engineReady) return;
@@ -1028,6 +1082,9 @@ export function App() {
   const handleDropFile = useCallback(
     async (e: DragEvent<HTMLDivElement>) => {
       e.preventDefault();
+      if (!engineReady) return;
+      // Capture File synchronously before any await, because browsers clear DataTransfer after the event turn
+      const syncFile = e.dataTransfer.files?.[0] ?? null;
       let droppedHandle: WebFileSystemFileHandle | null = null;
       const firstItem = e.dataTransfer.items?.[0] as
         | (DataTransferItem & { getAsFileSystemHandle?: () => Promise<unknown> })
@@ -1042,18 +1099,33 @@ export function App() {
           // ignore if unsupported
         }
       }
-      const file = e.dataTransfer.files?.[0];
+      let file = syncFile;
+      if (!file && droppedHandle) {
+        try {
+          file = await droppedHandle.getFile();
+        } catch {
+          file = null;
+        }
+      }
       if (!file) return;
       const bytes = new Uint8Array(await file.arrayBuffer());
-      loadImportedBytes(bytes, file.name, undefined, droppedHandle);
+      requestOpenImportedFile({ bytes, name: file.name, handle: droppedHandle });
     },
-    [loadImportedBytes],
+    [engineReady, requestOpenImportedFile],
   );
 
   const handleSaveBxb = useCallback(
     async (saveAs = false): Promise<boolean> => {
       const baseTitle = stripDocumentExtension(doc.metadata.title || '未命名文件');
       const suggestedName = `${baseTitle}.bxb`;
+      const buildMetadata = (title: string): BxbDocument['metadata'] => ({
+        ...doc.metadata,
+        title,
+        defaultMode: brailleMode,
+        englishSubMode,
+        mathExamMode: mathExamMode || undefined,
+        updatedAt: new Date().toISOString(),
+      });
 
       try {
         // 1. Desktop Quick Save directly to existing `.bxb` path
@@ -1062,13 +1134,10 @@ export function App() {
           const realTitle = stripDocumentExtension(realFileName);
           const updatedDoc: BxbDocument = {
             ...doc,
-            metadata: {
-              ...doc.metadata,
-              title: realTitle,
-              updatedAt: new Date().toISOString(),
-            },
+            metadata: buildMetadata(realTitle),
           };
           await writeDesktopPath(currentBxbPath, encodeBxb(updatedDoc));
+          docRef.current = updatedDoc;
           setDoc(updatedDoc);
           setDirty(false);
           announce(`已儲存專案檔 ${realFileName}`);
@@ -1081,14 +1150,11 @@ export function App() {
           const realTitle = stripDocumentExtension(realFileName);
           const updatedDoc: BxbDocument = {
             ...doc,
-            metadata: {
-              ...doc.metadata,
-              title: realTitle,
-              updatedAt: new Date().toISOString(),
-            },
+            metadata: buildMetadata(realTitle),
           };
           const wrote = await writeWebFileHandle(currentWebFileHandle, encodeBxb(updatedDoc));
           if (wrote) {
+            docRef.current = updatedDoc;
             setDoc(updatedDoc);
             setDirty(false);
             announce(`已儲存專案檔 ${realFileName}`);
@@ -1112,15 +1178,12 @@ export function App() {
               const savedTitle = stripDocumentExtension(savedFileName);
               const updatedDoc: BxbDocument = {
                 ...doc,
-                metadata: {
-                  ...doc.metadata,
-                  title: savedTitle,
-                  updatedAt: new Date().toISOString(),
-                },
+                metadata: buildMetadata(savedTitle),
               };
               const wrote = await writeWebFileHandle(picked.handle, encodeBxb(updatedDoc));
               if (!wrote) return false;
               setCurrentWebFileHandle(picked.handle);
+              docRef.current = updatedDoc;
               setDoc(updatedDoc);
               setDirty(false);
               announce(`已儲存點心專案檔 ${savedFileName}`);
@@ -1129,7 +1192,11 @@ export function App() {
           }
 
           // 4. Desktop Save / Save As (or Firefox / Safari fallback download)
-          const bytes = encodeBxb(doc);
+          const docToEncode: BxbDocument = {
+            ...doc,
+            metadata: buildMetadata(baseTitle),
+          };
+          const bytes = encodeBxb(docToEncode);
           const res = await saveBytesFile(
             bytes,
             suggestedName,
@@ -1142,11 +1209,10 @@ export function App() {
           const savedFileName = res.path ? extractFileName(res.path) : suggestedName;
           const savedTitle = stripDocumentExtension(savedFileName);
           const updatedDoc: BxbDocument = {
-            ...doc,
+            ...docToEncode,
             metadata: {
-              ...doc.metadata,
+              ...docToEncode.metadata,
               title: savedTitle,
-              updatedAt: new Date().toISOString(),
             },
           };
 
@@ -1157,6 +1223,7 @@ export function App() {
               await writeDesktopPath(res.path, encodeBxb(updatedDoc));
             }
           }
+          docRef.current = updatedDoc;
           setDoc(updatedDoc);
           setDirty(false);
           announce(`已儲存點心專案檔 ${savedFileName}`);
@@ -1176,7 +1243,17 @@ export function App() {
         return false;
       }
     },
-    [doc, desktop, currentBxbPath, currentWebFileHandle, activePane, announce],
+    [
+      doc,
+      brailleMode,
+      englishSubMode,
+      mathExamMode,
+      desktop,
+      currentBxbPath,
+      currentWebFileHandle,
+      activePane,
+      announce,
+    ],
   );
 
   const handleRequestClose = useCallback(() => {
@@ -1199,8 +1276,8 @@ export function App() {
   }, [desktop, handleRequestClose]);
 
   const handleExportBrf = useCallback(async () => {
-    if (desktop && isFileDialogOpenRef.current) return;
-    if (desktop) isFileDialogOpenRef.current = true;
+    if (isFileDialogOpenRef.current) return;
+    isFileDialogOpenRef.current = true;
     try {
       const bytes = exportBrf(doc, { uppercase: true, lineEnding: '\r\n', useFormFeed: true });
       const baseTitle = stripDocumentExtension(doc.metadata.title || '未命名文件');
@@ -1215,18 +1292,18 @@ export function App() {
         const savedName = res.path ? extractFileName(res.path) : `${baseTitle}.brf`;
         announce(`已匯出格式化點字 ${savedName}`);
       }
+    } catch (err) {
+      announce(`匯出格式化點字失敗：${err instanceof Error ? err.message : String(err)}`);
     } finally {
-      if (desktop) {
-        isFileDialogOpenRef.current = false;
-        requestAnimationFrame(() => {
-          if (!document.querySelector('[role="dialog"]')) {
-            const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
-            el?.focus();
-          }
-        });
-      }
+      isFileDialogOpenRef.current = false;
+      requestAnimationFrame(() => {
+        if (!document.querySelector('[role="dialog"]')) {
+          const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+          el?.focus();
+        }
+      });
     }
-  }, [doc, desktop, activePane, announce]);
+  }, [doc, activePane, announce]);
 
   const handleExportBraille = useCallback(
     async (opts: { format: BrailleExportFormat; encoding: BrailleExportEncoding }) => {
@@ -1237,8 +1314,8 @@ export function App() {
         // Ignore storage errors
       }
       setActiveDialog(null);
-      if (desktop && isFileDialogOpenRef.current) return;
-      if (desktop) isFileDialogOpenRef.current = true;
+      if (isFileDialogOpenRef.current) return;
+      isFileDialogOpenRef.current = true;
       try {
         const bytes = exportBrailleDocument(doc, opts);
         const baseTitle = stripDocumentExtension(doc.metadata.title || '未命名文件');
@@ -1258,24 +1335,24 @@ export function App() {
                 : 'Unicode 點字';
           announce(`已匯出${formatLabel} ${savedName}（${encLabel}）`);
         }
+      } catch (err) {
+        announce(`匯出點字檔失敗：${err instanceof Error ? err.message : String(err)}`);
       } finally {
-        if (desktop) {
-          isFileDialogOpenRef.current = false;
-          requestAnimationFrame(() => {
-            if (!document.querySelector('[role="dialog"]')) {
-              const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
-              el?.focus();
-            }
-          });
-        }
+        isFileDialogOpenRef.current = false;
+        requestAnimationFrame(() => {
+          if (!document.querySelector('[role="dialog"]')) {
+            const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+            el?.focus();
+          }
+        });
       }
     },
-    [doc, desktop, activePane, announce],
+    [doc, activePane, announce],
   );
 
   const handleExportPlainTxt = useCallback(async () => {
-    if (desktop && isFileDialogOpenRef.current) return;
-    if (desktop) isFileDialogOpenRef.current = true;
+    if (isFileDialogOpenRef.current) return;
+    isFileDialogOpenRef.current = true;
     try {
       const bytes = exportPlainText(doc);
       const baseTitle = stripDocumentExtension(doc.metadata.title || '未命名文件');
@@ -1290,18 +1367,18 @@ export function App() {
         const savedName = res.path ? extractFileName(res.path) : `${baseTitle}.txt`;
         announce(`已匯出印刷字檔 ${savedName}`);
       }
+    } catch (err) {
+      announce(`匯出印刷字檔失敗：${err instanceof Error ? err.message : String(err)}`);
     } finally {
-      if (desktop) {
-        isFileDialogOpenRef.current = false;
-        requestAnimationFrame(() => {
-          if (!document.querySelector('[role="dialog"]')) {
-            const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
-            el?.focus();
-          }
-        });
-      }
+      isFileDialogOpenRef.current = false;
+      requestAnimationFrame(() => {
+        if (!document.querySelector('[role="dialog"]')) {
+          const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+          el?.focus();
+        }
+      });
     }
-  }, [doc, desktop, activePane, announce]);
+  }, [doc, activePane, announce]);
 
   // --- Find / Replace / Go To ---
   const handleFindNext = useCallback(
@@ -1426,6 +1503,31 @@ export function App() {
     announce(next === 'braille' ? '已切換至點字編輯區' : '已切換至文字編輯區');
   }, [activePane, engineReady, bootError, announce]);
 
+  const openManualDialog = useCallback(
+    (phraseIdxOverride?: number) => {
+      const p = docRef.current.paragraphs[activeParaIdx];
+      const idx = phraseIdxOverride ?? activePhraseIdx;
+      const ph = p?.phrases[idx] ?? p?.phrases[0];
+      if (!ph) {
+        announce('目前游標位置沒有可手動翻譯的詞元');
+        return;
+      }
+      if (phraseIdxOverride !== undefined) {
+        setActivePhraseIdx(phraseIdxOverride);
+      }
+      setActiveDialog('manual');
+    },
+    [activeParaIdx, activePhraseIdx, announce],
+  );
+
+  const openUpdatesDialog = useCallback(() => {
+    if (!versions) {
+      announce('字表資訊載入中，請稍候再開啟更新中心');
+      return;
+    }
+    setActiveDialog('updates');
+  }, [versions, announce]);
+
   // Auto-focus #text-editor once engine is ready (double-rAF lets startup layout/banner settle before TSF init)
   useEffect(() => {
     if (!engineReady) return;
@@ -1536,7 +1638,7 @@ export function App() {
         if (primary) {
           setActiveDialog('customDict');
         } else if (e.shiftKey) {
-          setActiveDialog('manual');
+          openManualDialog();
         } else {
           handleAutoRetranslate();
         }
@@ -1575,27 +1677,28 @@ export function App() {
       }
 
       // Screen Reader status announcements (Alt+Shift+P/B/W/R)
+      // Match e.code as well so macOS Option+Shift Unicode dead/symbol chars still announce
       if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey) {
-        if (keyLower === 'p') {
+        if (e.code === 'KeyP' || keyLower === 'p') {
           e.preventDefault();
           announce(`第 ${currentParaLoc.page} 頁，共 ${totalPages} 頁`);
           return;
         }
-        if (keyLower === 'b') {
+        if (e.code === 'KeyB' || keyLower === 'b') {
           e.preventDefault();
           announce(
             `${BRAILLE_MODES[brailleMode].labelZh}，英文附屬模式：${BRAILLE_MODES[englishSubMode].labelZh}，Perkins 六鍵輸入${perkinsEnabled ? '已開啟' : '已關閉'}，數學試卷模式${mathExamMode ? '已開啟' : '已關閉'}`,
           );
           return;
         }
-        if (keyLower === 'w') {
+        if (e.code === 'KeyW' || keyLower === 'w') {
           e.preventDefault();
           announce(
             `目前位於${activePane === 'braille' ? '點字編輯區' : '文字編輯區'}，檔案：${doc.metadata.title}${dirty ? '（未儲存）' : '（已儲存）'}`,
           );
           return;
         }
-        if (keyLower === 'r') {
+        if (e.code === 'KeyR' || keyLower === 'r') {
           e.preventDefault();
           announce(`第 ${activeParaIdx + 1} 段，第 ${currentParaLoc.line} 行，第 ${activeColOffset + 1} 格`);
           return;
@@ -1693,7 +1796,7 @@ export function App() {
           setActiveDialog('goto');
         } else if (keyLower === 'u' && e.shiftKey) {
           e.preventDefault();
-          setActiveDialog('updates');
+          openUpdatesDialog();
         } else if (keyLower === 'm' && e.shiftKey) {
           e.preventDefault();
           setActiveDialog('mathSymbols');
@@ -1742,6 +1845,8 @@ export function App() {
     activeDialog,
     mac,
     toggleFocusPane,
+    openManualDialog,
+    openUpdatesDialog,
     handleAutoRetranslate,
     handleToggleLockPhrase,
     findQuery,
@@ -1835,7 +1940,7 @@ export function App() {
             id: 'manual',
             label: '手動翻譯 / 多音同音候選…',
             shortcut: 'Shift+F11',
-            onSelect: () => setActiveDialog('manual'),
+            onSelect: () => openManualDialog(),
           },
           {
             id: 'lock',
@@ -1931,7 +2036,13 @@ export function App() {
             label: '全形英數自動轉半形',
             shortcut: `${altLabel}+0`,
             checked: fullWidthToHalfWidth,
-            onSelect: () => setFullWidthToHalfWidth((v) => !v),
+            onSelect: () => {
+              setFullWidthToHalfWidth((v) => {
+                const next = !v;
+                announce(next ? '已切換為半形英數點字模式' : '已切換為保留全形英數模式');
+                return next;
+              });
+            },
           },
         ],
       },
@@ -1986,7 +2097,7 @@ export function App() {
             id: 'updates',
             label: hasAnyUpdate ? '字表與程式更新中心（有新版本）…' : '字表與程式更新中心…',
             shortcut: `${modLabel}+Shift+U`,
-            onSelect: () => setActiveDialog('updates'),
+            onSelect: () => openUpdatesDialog(),
           },
         ],
       },
@@ -2021,7 +2132,7 @@ export function App() {
             id: 'help-updates',
             label: hasAnyUpdate ? '檢查字表與程式更新（有新版本）…' : '檢查字表與程式更新…',
             shortcut: `${modLabel}+Shift+U`,
-            onSelect: () => setActiveDialog('updates'),
+            onSelect: () => openUpdatesDialog(),
           },
           {
             id: 'about',
@@ -2070,6 +2181,8 @@ export function App() {
       handleUndo,
       handleRedo,
       toggleFocusPane,
+      openManualDialog,
+      openUpdatesDialog,
       handleAutoRetranslate,
       handleToggleLockPhrase,
       switchBrailleMode,
@@ -2086,6 +2199,12 @@ export function App() {
   useEffect(() => {
     if (!desktop) return;
     window.__dimsumMenuAction = (id: string) => {
+      if (
+        activeDialogRef.current !== null &&
+        !(id === 'file:quit' && activeDialogRef.current !== 'unsaved')
+      ) {
+        return;
+      }
       switch (id) {
         case 'file:new':
           handleNewFile();
@@ -2136,7 +2255,7 @@ export function App() {
           handleAutoRetranslate();
           break;
         case 'trans:manual':
-          setActiveDialog('manual');
+          openManualDialog();
           break;
         case 'trans:lock':
           handleToggleLockPhrase();
@@ -2239,7 +2358,7 @@ export function App() {
           break;
         case 'view:updates':
         case 'help:updates':
-          setActiveDialog('updates');
+          openUpdatesDialog();
           break;
         case 'help:guide':
           setActiveDialog('help');
@@ -2283,6 +2402,8 @@ export function App() {
     handleUndo,
     handleRedo,
     toggleFocusPane,
+    openManualDialog,
+    openUpdatesDialog,
     handleAutoRetranslate,
     handleToggleLockPhrase,
     switchBrailleMode,
@@ -2320,7 +2441,7 @@ export function App() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".bxb,.brt,.brf,.brl,.txt,.docx,.rtf,.tex,.md"
+        accept=".bxb,.brt,.brf,.brl,.txt,.docx,.rtf,.tex,.md,.markdown"
         className="sr-only"
         aria-hidden="true"
         tabIndex={-1}
@@ -2356,7 +2477,7 @@ export function App() {
             <button
               type="button"
               className="btn"
-              onClick={() => setActiveDialog('updates')}
+              onClick={openUpdatesDialog}
               title="檢視字庫與官方 liblouis 點字表版本與更新"
             >
               字表 v{versions?.cantoneseVersion ?? '…'} / EN v{versions?.englishVersion ?? '…'}
@@ -2472,7 +2593,7 @@ export function App() {
           </div>
 
           <div className="tool-group">
-            <button type="button" className="btn" onClick={() => setActiveDialog('manual')} title="Shift+F11">
+            <button type="button" className="btn" onClick={() => openManualDialog()} title="Shift+F11">
               手動翻譯 / 候選
             </button>
             <button type="button" className="btn" onClick={handleToggleLockPhrase} title="F12">
@@ -2720,8 +2841,7 @@ export function App() {
                     );
                   }}
                   onDoubleClick={() => {
-                    setActivePhraseIdx(idx);
-                    setActiveDialog('manual');
+                    openManualDialog(idx);
                   }}
                   title={`ASCII: ${unicodeBrailleToAscii(ph.braille, false)}（雙擊或按 Shift+F11 編輯）`}
                 >
@@ -2967,7 +3087,7 @@ export function App() {
         <StartupUpdateModal
           appUpdate={startupAppUpdate}
           tableCheck={startupTableCheck}
-          onOpenUpdates={() => setActiveDialog('updates')}
+          onOpenUpdates={openUpdatesDialog}
           onRemindLater={() => {
             setActiveDialog(null);
             requestAnimationFrame(() => {
@@ -3041,7 +3161,13 @@ export function App() {
                 } else if (unsavedIntent === 'new') {
                   doNewFile();
                 } else if (unsavedIntent === 'open') {
-                  void doOpenFile();
+                  const pending = pendingImportedFileRef.current;
+                  pendingImportedFileRef.current = null;
+                  if (pending) {
+                    loadImportedBytes(pending.bytes, pending.name, pending.path, pending.handle);
+                  } else {
+                    void doOpenFile();
+                  }
                 }
               } finally {
                 setSavingBeforeLeave(false);
@@ -3055,10 +3181,17 @@ export function App() {
             } else if (unsavedIntent === 'new') {
               doNewFile();
             } else if (unsavedIntent === 'open') {
-              void doOpenFile();
+              const pending = pendingImportedFileRef.current;
+              pendingImportedFileRef.current = null;
+              if (pending) {
+                loadImportedBytes(pending.bytes, pending.name, pending.path, pending.handle);
+              } else {
+                void doOpenFile();
+              }
             }
           }}
           onCancel={() => {
+            pendingImportedFileRef.current = null;
             setActiveDialog(null);
             requestAnimationFrame(() => {
               const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;

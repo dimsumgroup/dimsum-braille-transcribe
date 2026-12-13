@@ -48,7 +48,7 @@ fn is_supported_doc_path(p: &Path) -> bool {
                 .and_then(|s| s.to_str())
                 .map(|s| s.to_ascii_lowercase())
                 .as_deref(),
-            Some("bxb" | "brt" | "brf" | "brl" | "docx" | "rtf" | "txt" | "tex" | "md")
+            Some("bxb" | "brt" | "brf" | "brl" | "docx" | "rtf" | "txt" | "tex" | "md" | "markdown")
         )
 }
 
@@ -62,15 +62,17 @@ async fn open_document_file(app: AppHandle) -> Result<Option<OpenedFilePayload>,
         .set_title("開啟點字或文字檔案")
         .add_filter(
             "點字及文字檔案",
-            &["bxb", "brt", "brf", "brl", "docx", "rtf", "txt", "tex", "md"],
+            &[
+                "bxb", "brt", "brf", "brl", "docx", "rtf", "txt", "tex", "md", "markdown",
+            ],
         )
         .add_filter("點心點譯專案檔 (*.bxb)", &["bxb"])
         .add_filter("點字檔案 (*.brt)", &["brt"])
-        .add_filter("格式化點字 (*.brf)", &["brf"])
-        .add_filter("Unicode 點字 (*.brl)", &["brl"])
+        .add_filter("已排版點字 (*.brf)", &["brf"])
+        .add_filter("未排版點字 (*.brl)", &["brl"])
         .add_filter(
-            "文字與文件 (*.docx;*.rtf;*.tex;*.md;*.txt)",
-            &["docx", "rtf", "tex", "md", "txt"],
+            "文字與文件 (*.docx;*.rtf;*.tex;*.md;*.markdown;*.txt)",
+            &["docx", "rtf", "tex", "md", "markdown", "txt"],
         );
 
     if let Some(win) = app.get_webview_window("main") {
@@ -236,13 +238,23 @@ fn force_close_app(app: AppHandle, state: State<'_, AppCloseState>) {
 }
 
 #[tauri::command]
-fn list_printers() -> Result<Vec<PrinterInfo>, String> {
-    printer::list_printers()
+async fn list_printers() -> Result<Vec<PrinterInfo>, String> {
+    tauri::async_runtime::spawn_blocking(printer::list_printers)
+        .await
+        .map_err(|e| format!("查詢打印機執行緒錯誤：{}", e))?
 }
 
 #[tauri::command]
-fn print_raw_braille(printer_name: String, job_name: String, data: Vec<u8>) -> Result<(), String> {
-    printer::print_raw_braille(&printer_name, &job_name, &data)
+async fn print_raw_braille(
+    printer_name: String,
+    job_name: String,
+    data: Vec<u8>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        printer::print_raw_braille(&printer_name, &job_name, &data)
+    })
+    .await
+    .map_err(|e| format!("列印執行緒錯誤：{}", e))?
 }
 
 #[tauri::command]

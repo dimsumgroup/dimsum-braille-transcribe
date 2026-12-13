@@ -288,4 +288,53 @@ describe('LaTeX support (Temml -> MathML -> MathCAT UEB Math)', () => {
     expect(result.paragraphs).toContain('集合 {a, b} 與 \\frac{1}{2}');
     expect(result.paragraphs).toContain('公式 $x^{2}$ 完');
   });
+
+  it('handles rejected CJK spans, nested environments, escaped delimiters, inline math env, unbraced accents, and .tex \\$ preservation', () => {
+    // Rejected CJK-containing $$ and $ spans must advance past their closing delimiter
+    const spansDouble = findLatexSpans('$$中文$$ and $$x^2$$');
+    expect(spansDouble).toHaveLength(1);
+    expect(spansDouble[0]!.tex).toBe('x^2');
+
+    const spansSingle = findLatexSpans('$中文$,$x^2$');
+    expect(spansSingle).toHaveLength(1);
+    expect(spansSingle[0]!.tex).toBe('x^2');
+
+    // Nested environments of the same name match the outer \end{pmatrix}
+    const nested = '\\begin{pmatrix} a & \\begin{pmatrix} 1 \\\\ 2 \\end{pmatrix} \\\\ c & d \\end{pmatrix}';
+    const nestedSpans = findLatexSpans(nested);
+    expect(nestedSpans).toHaveLength(1);
+    expect(nested.slice(nestedSpans[0]!.start, nestedSpans[0]!.end)).toBe(nested);
+    const nestedBrl = translator
+      .translateParagraphForward(nested, opts)
+      .map((p) => p.braille)
+      .join('');
+    expect(nestedBrl).toMatch(BRAILLE_ONLY_RE);
+    expect(nestedBrl.length).toBeGreaterThan(0);
+
+    // Escaped backslash before ) (`\\)`) must not terminate `\(...\)`
+    const escDelim = '\\( a \\\\) + b \\)';
+    const escSpans = findLatexSpans(escDelim);
+    expect(escSpans).toHaveLength(1);
+    expect(escDelim.slice(escSpans[0]!.start, escSpans[0]!.end)).toBe(escDelim);
+
+    // \begin{math} stays inline (no display="block"), while \begin{displaymath} is block
+    expect(latexToMathml('\\begin{math} x + 1 \\end{math}')).not.toContain('display="block"');
+    expect(latexToMathml('\\begin{displaymath} x + 1 \\end{displaymath}')).toContain('display="block"');
+
+    // Unbraced accents route to Temml while braced accents stay on the linear parser
+    expect(needsTemml('\\bar x')).toBe(true);
+    expect(needsTemml('\\bar{x}')).toBe(false);
+    const barBrl = translator.translateParagraphForward('\\bar x', { ...opts, mathExamMode: true }).map((p) => p.braille).join('');
+    expect(barBrl).toMatch(BRAILLE_ONLY_RE);
+    expect(barBrl.length).toBeGreaterThan(0);
+
+    // .tex import keeps \$ escaped so two prices in one paragraph do not form a LaTeX math span
+    const texTwoPrices = '\\begin{document}\n甲買了 \\$50，乙買了 \\$100。\n\\end{document}';
+    const texImported = importLatexDocument(new TextEncoder().encode(texTwoPrices), 'tex');
+    expect(texImported.mathCount).toBe(0);
+    expect(texImported.paragraphs[0]).toContain('\\$50');
+    expect(texImported.paragraphs[0]).toContain('\\$100');
+    const twoPriceRuns = splitTextIntoMathRuns(texImported.paragraphs[0]!, { mode: 'C', mathExamMode: false });
+    expect(twoPriceRuns.some((r) => r.kind === 'math')).toBe(false);
+  });
 });

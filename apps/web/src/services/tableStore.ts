@@ -11,6 +11,7 @@
  */
 
 import {
+  compareVersions,
   evaluateTableUpdates,
   verifySha256,
   type TableUpdateCheckResult,
@@ -180,7 +181,11 @@ export async function loadInitialTables(): Promise<{
 
   if (isTauriDesktop()) {
     const cached = await desktopReadCachedTable('cantonese');
-    if (cached && storedMeta.cantoneseVersion) {
+    if (
+      cached &&
+      storedMeta.cantoneseVersion &&
+      compareVersions(storedMeta.cantoneseVersion, bundledManifest.cantonese.version) >= 0
+    ) {
       cantoneseBytes = cached;
       cantoneseVersion = storedMeta.cantoneseVersion;
       cantoneseSha256 = storedMeta.cantoneseSha256 ?? '';
@@ -188,7 +193,11 @@ export async function loadInitialTables(): Promise<{
     }
   } else {
     const rec = await idbGet('cantonese');
-    if (rec && rec.bytes.byteLength > 0) {
+    if (
+      rec &&
+      rec.bytes.byteLength > 0 &&
+      compareVersions(rec.version, bundledManifest.cantonese.version) >= 0
+    ) {
       cantoneseBytes = new Uint8Array(rec.bytes);
       cantoneseVersion = rec.version;
       cantoneseSha256 = rec.sha256;
@@ -210,7 +219,11 @@ export async function loadInitialTables(): Promise<{
 
   if (isTauriDesktop()) {
     const cached = await desktopReadCachedTable('english');
-    if (cached && storedMeta.englishVersion) {
+    if (
+      cached &&
+      storedMeta.englishVersion &&
+      compareVersions(storedMeta.englishVersion, bundledManifest.english.version) >= 0
+    ) {
       englishBytes = cached;
       englishVersion = storedMeta.englishVersion;
       englishSha256 = storedMeta.englishSha256 ?? '';
@@ -218,7 +231,11 @@ export async function loadInitialTables(): Promise<{
     }
   } else {
     const rec = await idbGet('english');
-    if (rec && rec.bytes.byteLength > 0) {
+    if (
+      rec &&
+      rec.bytes.byteLength > 0 &&
+      compareVersions(rec.version, bundledManifest.english.version) >= 0
+    ) {
       englishBytes = new Uint8Array(rec.bytes);
       englishVersion = rec.version;
       englishSha256 = rec.sha256;

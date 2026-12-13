@@ -121,4 +121,37 @@ describe('Cantonese Braille Forward & Reverse Engine', () => {
     dict.setDocumentCustomEntries([]);
     dict.setUserCustomEntries([]);
   });
+
+  it('round-trips enumeration commas (、), preserves spaces on reverse, handles prefixed estate middle-dot, and validates astral/blank custom dict entries', () => {
+    // Reverse enumeration comma (^) immediately after syllable
+    const enumBrl = translateCantoneseSegment('春、夏、秋、冬', dict)
+      .map((p) => p.braille)
+      .join('');
+    const enumRev = translateCantoneseReverse(enumBrl, dict);
+    expect(enumRev.text).toContain('、');
+    expect(enumRev.text.split('、')).toHaveLength(4);
+
+    // Reverse translation preserves spaces cleanly
+    const spacedBrl = `${asciiToUnicodeBraille('h3k;a')}⠀${asciiToUnicodeBraille('t6as_')}`;
+    const spacedRev = translateCantoneseReverse(spacedBrl, dict);
+    expect(spacedRev.text).toBe('香港 點心');
+
+    // Middle-dot estate name preceded by normal Chinese verb
+    const estateTokens = translateCantoneseSegment('住在尚·珒溋', dict);
+    const estateAscii = estateTokens.map((p) => unicodeBrailleToAscii(p.braille, false)).join('');
+    expect(estateAscii).toContain(';2');
+    expect(estateTokens.map((p) => p.text).join('')).toBe('住在尚·珒溋');
+
+    // Astral CJK (Ext-B) custom entry uses code-point length; blank-only custom Braille is ignored;
+    // pasted Unicode Braille with internal blank cell is preserved
+    dict.setUserCustomEntries([
+      { word: '𢲷痕', braille: '⠞⠖⠁ ⠎⠸' },
+      { word: '香港', braille: '⠀⠀⠀' },
+    ]);
+    const astralToks = translateCantoneseSegment('𢲷痕', dict);
+    expect(astralToks[0]!.braille).toBe('⠞⠖⠁⠎⠸');
+    // Blank-only override for 香港 must be ignored (base reading preserved)
+    expect(unicodeBrailleToAscii(translateCantoneseSegment('香港', dict)[0]!.braille, false)).toBe('h3k;a');
+    dict.setUserCustomEntries([]);
+  });
 });

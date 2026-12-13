@@ -188,7 +188,10 @@ export function extractParagraphsFromRtf(bytes: Uint8Array): ImportedParagraph[]
       const word = src.slice(wordStart, i);
 
       let paramStr = '';
-      if (i < n && (src[i] === '-' || /[0-9]/.test(src[i]!))) {
+      if (
+        i < n &&
+        ((src[i] === '-' && i + 1 < n && /[0-9]/.test(src[i + 1]!)) || /[0-9]/.test(src[i]!))
+      ) {
         const pStart = i;
         if (src[i] === '-') i++;
         while (i < n && /[0-9]/.test(src[i]!)) i++;
@@ -202,6 +205,14 @@ export function extractParagraphsFromRtf(bytes: Uint8Array): ImportedParagraph[]
         continue;
       }
 
+      if (word === 'bin' && paramStr) {
+        const binLen = parseInt(paramStr, 10);
+        if (Number.isFinite(binLen) && binLen > 0) {
+          i = Math.min(n, i + binLen);
+        }
+        continue;
+      }
+
       if (ignorable || SKIP_DESTINATIONS.has(word)) {
         state.skip = true;
         ignorable = false;
@@ -211,7 +222,10 @@ export function extractParagraphsFromRtf(bytes: Uint8Array): ImportedParagraph[]
       if (state.skip) continue;
 
       if (word === 'uc' && paramStr) {
-        state.uc = Math.max(0, parseInt(paramStr, 10));
+        const parsedUc = parseInt(paramStr, 10);
+        if (Number.isFinite(parsedUc)) {
+          state.uc = Math.max(0, parsedUc);
+        }
         continue;
       }
 
@@ -221,11 +235,17 @@ export function extractParagraphsFromRtf(bytes: Uint8Array): ImportedParagraph[]
         if (code < 0) code += 65536;
         currentText += String.fromCharCode(code);
 
-        // Skip `state.uc` replacement characters immediately following `\uN`
+        // Skip `state.uc` replacement characters immediately following `\uN` (ignoring bare CR/LF wraps)
         let skipped = 0;
         while (skipped < state.uc && i < n) {
+          if (src[i] === '\r' || src[i] === '\n') {
+            i++;
+            continue;
+          }
           if (src[i] === '\\' && src[i + 1] === "'") {
             i += 4;
+          } else if (src[i] === '\\' && (src[i + 1] === '\\' || src[i + 1] === '{' || src[i + 1] === '}')) {
+            i += 2;
           } else if (src[i] === '{' || src[i] === '}') {
             break;
           } else {

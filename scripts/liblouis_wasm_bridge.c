@@ -54,8 +54,9 @@ int lou_wasm_translate(
     uint32_t *outbuf,
     int *outlen,
     int mode) {
+  int max_out = *outlen;
   int in_count = inlen;
-  int out_count = *outlen;
+  int out_count = max_out;
   int ok = lou_translateString(
       table_list,
       (const widechar *)inbuf,
@@ -65,7 +66,12 @@ int lou_wasm_translate(
       NULL,
       NULL,
       mode);
-  *outlen = out_count;
+  if (ok && in_count < inlen) {
+    /* Signal truncation by saturating *outlen so callers grow the output buffer and retry. */
+    *outlen = max_out;
+  } else {
+    *outlen = out_count;
+  }
   return ok;
 }
 
@@ -77,8 +83,9 @@ int lou_wasm_back_translate(
     uint32_t *outbuf,
     int *outlen,
     int mode) {
+  int max_out = *outlen;
   int in_count = inlen;
-  int out_count = *outlen;
+  int out_count = max_out;
   int ok = lou_backTranslateString(
       table_list,
       (const widechar *)inbuf,
@@ -88,6 +95,11 @@ int lou_wasm_back_translate(
       NULL,
       NULL,
       mode);
-  *outlen = out_count;
+  if (ok && in_count < inlen) {
+    /* Signal truncation by saturating *outlen so callers grow the output buffer and retry. */
+    *outlen = max_out;
+  } else {
+    *outlen = out_count;
+  }
   return ok;
 }

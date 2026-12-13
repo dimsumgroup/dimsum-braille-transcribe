@@ -148,7 +148,9 @@ export class MixedBrailleTranslator {
 
   private resolveMathGrade(opts: TranslateOptions): 1 | 2 {
     if (opts.mode === 'ueb-g1' || opts.mode === 'us-g1') return 1;
-    if (opts.mode === 'C' && opts.englishSubMode === 'ueb-g1') return 1;
+    if (opts.mode === 'C' && (opts.englishSubMode === 'ueb-g1' || opts.englishSubMode === 'us-g1')) {
+      return 1;
+    }
     return 2;
   }
 
@@ -466,6 +468,7 @@ export class MixedBrailleTranslator {
    */
   translateRichParagraphForward(segments: ImportedSegment[], opts: TranslateOptions): PhraseToken[] {
     if (!segments || segments.length === 0) return [];
+    const canUseMath = Boolean(this.math?.isReady && opts.mode !== 'comp6' && opts.mode !== 'comp8');
     const tokens: PhraseToken[] = [];
 
     for (let i = 0; i < segments.length; i++) {
@@ -477,7 +480,7 @@ export class MixedBrailleTranslator {
         prevPhrase.braille.endsWith(' ');
 
       if (seg.kind === 'math') {
-        if (prevPhrase && !prevEndedWithSpace) {
+        if (canUseMath && prevPhrase && !prevEndedWithSpace) {
           tokens.push({
             id: nextId('ph'),
             text: '',
@@ -485,12 +488,15 @@ export class MixedBrailleTranslator {
             mode: opts.mode === 'C' ? opts.englishSubMode : opts.mode,
           });
         }
-        const { braille } = this.translateMathExpression(seg.text, seg.mathml, opts);
+        const targetMode: EnglishBrailleMode = opts.mode === 'C' ? opts.englishSubMode : opts.mode;
+        const braille = canUseMath
+          ? this.translateMathExpression(seg.text, seg.mathml, opts).braille
+          : this.english.translate(seg.text, targetMode);
         tokens.push({
           id: nextId('ph'),
           text: seg.text,
           braille,
-          mode: opts.mode === 'C' ? opts.englishSubMode : opts.mode,
+          mode: targetMode,
           mathml: seg.mathml,
         });
         continue;

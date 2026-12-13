@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { zipSync } from 'fflate';
+import { gzipSync, zipSync } from 'fflate';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   CantoneseDictionary,
+  compareVersions,
   createEmptyDocument,
   decodeBxb,
   decodeTextBytes,
@@ -288,5 +289,69 @@ describe('File Codecs (.bxb, .brt, .brf, .txt, .docx, .rtf), Zero-Split Formatte
         expect(reimported.paragraphs[0]!.phrases.map((ph) => ph.braille).join('')).toBe(p1Unicode);
       }
     }
+  });
+
+  it('handles SemVer pre-release compareVersions, full-page paragraphLocations, decodeBxb sanitization, RTF edge cases, and BRT XML edge cases', () => {
+    // 1. SemVer pre-release & v-prefix compareVersions
+    expect(compareVersions('3.41.0-beta.1', '3.41.0')).toBeLessThan(0);
+    expect(compareVersions('v0.2.0-beta.4', 'v0.2.0-beta.5')).toBeLessThan(0);
+    expect(compareVersions('v0.2.0-beta.5', '0.2.0')).toBeLessThan(0);
+    expect(compareVersions('v7.0.1', '7.0.1')).toBe(0);
+
+    // 2. Full-page paragraphLocations does not report line = bodyLinesPerPage + 1
+    const doc = createEmptyDocument('滿頁測試');
+    doc.layout.width = 20;
+    doc.layout.height = 5; // 1 header line + 4 body lines per page
+    doc.layout.defaultIndent = 0;
+    doc.layout.showPageNumbers = true;
+    doc.layout.headerRight = '$page';
+    doc.paragraphs = [
+      { id: 'p1', align: 'left', firstLineIndent: 0, phrases: translateCantoneseSegment('香港', dict) },
+      { id: 'p2', align: 'left', firstLineIndent: 0, phrases: translateCantoneseSegment('香港', dict) },
+      { id: 'p3', align: 'left', firstLineIndent: 0, phrases: translateCantoneseSegment('香港', dict) },
+      { id: 'p4', align: 'left', firstLineIndent: 0, phrases: translateCantoneseSegment('香港', dict) },
+      { id: 'p5', align: 'left', firstLineIndent: 0, phrases: translateCantoneseSegment('點心', dict) },
+    ];
+    const fmt = formatDocument(doc);
+    expect(fmt.pages).toHaveLength(2);
+    expect(fmt.paragraphLocations[4]).toEqual({ page: 2, line: 2, column: 1 });
+
+    // 3. decodeBxb sanitizes NaN / negative layout numbers and empty paragraphs safely
+    const malformedBxb = gzipSync(
+      new TextEncoder().encode(
+        JSON.stringify({
+          format: 'dimsum-bxb',
+          version: 1,
+          metadata: { title: '壞設定' },
+          layout: { width: -5, height: null, defaultIndent: 999 },
+          paragraphs: [],
+        }),
+      ),
+    );
+    const sanitized = decodeBxb(malformedBxb);
+    expect(sanitized.layout.width).toBeGreaterThanOrEqual(10);
+    expect(sanitized.layout.height).toBeGreaterThanOrEqual(5);
+    expect(sanitized.layout.defaultIndent).toBeLessThan(sanitized.layout.width);
+    expect(sanitized.paragraphs.length).toBeGreaterThanOrEqual(1);
+
+    // 4. RTF: hyphen right after control word (\par- Item 1), \bin4 skip, and CR/LF + escaped byte after \uN
+    const rtfEdge =
+      '{\\rtf1\\ansi\\ansicpg950\\uc2 Hello\\par- Item 1\\par\\bin4ABCD\\u20013\r\n\\\'a4\\\'a4!}';
+    const rtfParas = extractParagraphsFromRtf(new TextEncoder().encode(rtfEdge));
+    expect(rtfParas[0]!.text).toBe('Hello');
+    expect(rtfParas[1]!.text).toBe('- Item 1');
+    expect(rtfParas[2]!.text).toBe('中!');
+
+    // 5. BRT: quoted '>' in <ph>, self-closing <paragraph/>, and footer-only $page clears default headerRight
+    const brtXml = `<brt width="40" height="26">
+  <footer><column></column><column></column><column><ph m="C" t="$page" b="$page" /></column></footer>
+  <paragraph><ph m="C" t="a>b" b="a" /></paragraph>
+  <paragraph/>
+</brt>`;
+    const brtDoc = importBrt(new TextEncoder().encode(brtXml), 'edge.brt');
+    expect(brtDoc.layout.footerRight).toBe('$page');
+    expect(brtDoc.layout.headerRight).toBe('');
+    expect(brtDoc.paragraphs).toHaveLength(2);
+    expect(brtDoc.paragraphs[0]!.phrases[0]!.text).toBe('a>b');
   });
 });

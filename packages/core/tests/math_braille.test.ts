@@ -9,6 +9,7 @@ import {
   MixedBrailleTranslator,
   createEmptyDocument,
   decodeBxb,
+  decodeXmlEntities,
   encodeBxb,
   extractParagraphsFromDocx,
   extractRichDocx,
@@ -612,5 +613,151 @@ describe('UEB Math Engine (MathCAT v0.7.8 WASM), OMML, MTEF & HK Exam Pipeline',
     const mathTok = decoded.paragraphs[0]!.phrases.find((p) => Boolean(p.mathml));
     expect(mathTok?.mathml).toContain('<mfrac>');
     expect(mathTok?.braille).toBe('⠼⠁⠌⠃');
+  });
+
+  it('guards against P0-P3 regressions in OMML, MTEF/OLE2, mathDetector, linearMathToMathml, docx, xmlMiniDom, and Comp6/Comp8', () => {
+    // 1. Single-pass XML entity decoding (no double-decoding)
+    expect(decodeXmlEntities('&amp;lt;&amp;#65;&lt;')).toBe('&lt;&#65;<');
+
+    // 2. OMML multi-child fraction numerator/denominator wrapped properly in <mrow>
+    const multiChildFrac = ommlXmlToMath(
+      `<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:f>
+          <m:num><m:r><m:t>x</m:t></m:r><m:r><m:t>+</m:t></m:r><m:r><m:t>y</m:t></m:r></m:num>
+          <m:den><m:r><m:t>2</m:t></m:r><m:r><m:t>x</m:t></m:r><m:r><m:t>+</m:t></m:r><m:r><m:t>1</m:t></m:r></m:den>
+        </m:f>
+      </m:oMath>`,
+    );
+    expect(multiChildFrac.mathml).toContain('<mfrac><mrow>');
+    const multiFracBrl = math.translateMathML(multiChildFrac.mathml, { uebGrade: 2 });
+    expect(multiFracBrl).not.toContain('⠬');
+    expect(multiFracBrl).toContain('⠨⠌');
+
+    // 3. OMML run with both <m:rPr> and <w:rPr><w:rFonts w:ascii="Symbol"/> still maps Symbol font
+    const symRun = ommlXmlToMath(
+      `<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
+                xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <m:r>
+          <m:rPr><m:nor/></m:rPr>
+          <w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/></w:rPr>
+          <m:t>q</m:t>
+        </m:r>
+      </m:oMath>`,
+    );
+    expect(symRun.displayText).toBe('θ');
+    expect(symRun.mathml).toContain('θ');
+
+    // 4. Empty <m:oMath/> produces empty mathml/displayText (no stray ⠬ or false mathCount)
+    expect(ommlXmlToMath('<m:oMath/>')).toEqual({ mathml: '', displayText: '' });
+
+    // 5. MTEF leading/trailing decimal dot does not hang; MTEF v5 Unicode × (0x00D7) does not double-map; RULER skips cleanly
+    const mtefDecimal = new Uint8Array([
+      5, 1, 1, 7, 4,
+      0x44, 0x53, 0x4d, 0x54, 0x37, 0x00, 0,
+      1, 0, // LINE
+      7, 1, 0, 0, 0, // RULER(type=7, no opt byte, nStops=1, tabType=0, offset=0u16)
+      2, 0, 128 + 3, 0x2e, 0x00, // '.'
+      2, 0, 128 + 3, 0x35, 0x00, // '5'
+      2, 0, 128 + 6, 0xd7, 0x00, // Unicode '×' with fnSYMBOL
+      2, 0, 128 + 3, 0x31, 0x00, // '1'
+      2, 0, 128 + 3, 0x2e, 0x00, // trailing '.'
+      0, 0,
+    ]);
+    const decDot = mtefBytesToMath(mtefDecimal);
+    expect(decDot?.displayText).toContain('.5');
+    expect(decDot?.displayText).toContain('×');
+    expect(decDot?.mathml).toContain('<mo>×</mo>');
+
+    // 6. Malformed OLE2 CFB with huge sectorShift / DIFAT cycle returns null safely
+    const badCfb = new Uint8Array(1024);
+    badCfb.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], 0);
+    const badView = new DataView(badCfb.buffer);
+    badView.setUint16(30, 31, true); // illegal sectorShift
+    expect(oleObjectToMath(badCfb)).toBeNull();
+
+    // 7. mathDetector: verbatim whitespace before comma, parenthesized operands, English prose+math, 11/12 fraction, –x
+    const verbatimComma = 'x = 1 ,';
+    const commaTokens = translator.translateParagraphForward(verbatimComma, {
+      mode: 'C',
+      englishSubMode: 'ueb-g2',
+      mathExamMode: true,
+    });
+    expect(commaTokens.map((t) => t.text).join('')).toBe(verbatimComma);
+
+    for (const expr of ['(a) + b = c', '(2) × 3 = 6', '求 –x 的值']) {
+      const runs = splitTextIntoMathRuns(expr, { mode: 'C', mathExamMode: true });
+      const mathRuns = runs.filter((r) => r.kind === 'math');
+      expect(mathRuns.length, expr).toBeGreaterThan(0);
+      if (expr.startsWith('(')) {
+        expect(mathRuns[0]!.text.startsWith('('), expr).toBe(true);
+      }
+      if (expr.includes('–x')) {
+        const brl = translator
+          .translateParagraphForward(expr, { mode: 'C', englishSubMode: 'ueb-g2', mathExamMode: true })
+          .map((t) => t.braille)
+          .join('');
+        expect(brl).toContain('⠐⠤⠭');
+      }
+    }
+
+    const proseMathRuns = splitTextIntoMathRuns('In 2025-2026, solve y = 2x + k', {
+      mode: 'ueb-g2',
+      mathExamMode: true,
+    });
+    expect(proseMathRuns.some((r) => r.kind === 'english' && r.text.includes('2025-2026'))).toBe(true);
+    expect(proseMathRuns.some((r) => r.kind === 'math' && r.text.includes('y = 2x + k'))).toBe(true);
+
+    const solveNumRuns = splitTextIntoMathRuns('Solve 2 + 3 = 5', {
+      mode: 'ueb-g2',
+      mathExamMode: true,
+    });
+    expect(solveNumRuns.some((r) => r.kind === 'english' && r.text.trim() === 'Solve')).toBe(true);
+    expect(solveNumRuns.some((r) => r.kind === 'math' && r.text.includes('2 + 3 = 5'))).toBe(true);
+
+    expect(splitTextIntoMathRuns('11/12 學生', { mode: 'C', mathExamMode: true }).some((r) => r.kind === 'math')).toBe(true);
+    expect(splitTextIntoMathRuns('24/25 學年', { mode: 'C', mathExamMode: true }).some((r) => r.kind === 'math')).toBe(false);
+
+    // 8. linearMathToMathml: denominator paren unwrap, SI units (min/mL/Hz/kW), \sqrt{}, ∜, \left., deep parens
+    const unwrappedDen = linearMathToMathml('(x+1)/(x-1)');
+    expect(unwrappedDen).not.toContain('<mo>(</mo>');
+    expect(linearMathToMathml('a/(b+c)')).toBe('<math><mfrac><mi>a</mi><mrow><mi>b</mi><mo>+</mo><mi>c</mi></mrow></mfrac></math>');
+    expect(linearMathToMathml('60 m/min')).toContain('<mi class="MathML-unit">min</mi>');
+    expect(linearMathToMathml('500 mL')).toContain('<mi class="MathML-unit">mL</mi>');
+    expect(linearMathToMathml('50 Hz')).toContain('<mi class="MathML-unit">Hz</mi>');
+    expect(linearMathToMathml('2 kW')).toContain('<mi class="MathML-unit">kW</mi>');
+    expect(linearMathToMathml('\\sqrt{}+1')).toContain('<msqrt><mrow></mrow></msqrt>');
+    expect(linearMathToMathml('∜16')).toContain('<mroot><mn>16</mn><mn>4</mn></mroot>');
+    expect(linearMathToMathml('\\left. x \\right|')).not.toContain('<mo>.</mo>');
+    expect(() => linearMathToMathml('('.repeat(100) + 'x' + ')'.repeat(100))).not.toThrow();
+
+    // 9. docx: Track Changes <w:del> ignored, <w:pageBreakBefore w:val="0"/> respected, Wingdings <w:sym> not mapped to Greek, empty <m:oMath/> ignored
+    const trackedDocxXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p>
+      <w:pPr><w:pageBreakBefore w:val="0"/></w:pPr>
+      <w:r><w:t>保留文字</w:t></w:r>
+      <w:del><w:r><w:delText>已刪除文字</w:delText></w:r></w:del>
+      <w:r><w:sym w:font="Wingdings" w:char="F071"/></w:r>
+      <m:oMath/>
+    </w:p>
+  </w:body>
+</w:document>`;
+    const trackedRich = extractRichDocx(zipSync({ 'word/document.xml': strToU8(trackedDocxXml) }));
+    expect(trackedRich.paragraphs[0]!.text).toContain('保留文字');
+    expect(trackedRich.paragraphs[0]!.text).not.toContain('已刪除文字');
+    expect(trackedRich.paragraphs[0]!.text).not.toContain('θ');
+    expect(trackedRich.paragraphs[0]!.pageBreakBefore).toBeUndefined();
+    expect(trackedRich.mathCount).toBe(0);
+
+    // 10. translateRichParagraphForward respects Comp6/Comp8 (skips MathCAT while retaining mathml)
+    const compTokens = translator.translateRichParagraphForward(
+      [{ kind: 'math', text: '1/2', mathml: '<math><mfrac><mn>1</mn><mn>2</mn></mfrac></math>' }],
+      { mode: 'comp6', englishSubMode: 'ueb-g2', mathExamMode: true },
+    );
+    expect(compTokens[0]!.mathml).toContain('<mfrac>');
+    expect(compTokens[0]!.braille).toBe(louis.translate('1/2', 'comp6'));
+    expect(compTokens[0]!.braille).not.toBe('⠼⠁⠌⠃');
   });
 });

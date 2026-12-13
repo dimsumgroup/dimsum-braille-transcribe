@@ -25,6 +25,7 @@ import {
   isTauriDesktop,
   listSystemPrinters,
   openExternalUrl,
+  saveBytesFile,
   sendRawToEmbosser,
   type DesktopAppUpdateInfo,
   type PrinterInfo,
@@ -39,29 +40,61 @@ interface ModalProps {
   footer?: ReactNode;
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function AccessibleModal({ title, onClose, children, footer }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const prevFocused = document.activeElement as HTMLElement | null;
-    // Focus first focusable control inside dialog
+    // Focus first focusable control inside dialog on mount only
     const focusable = dialogRef.current?.querySelector<HTMLElement>(
-      'input, select, textarea, button:not([data-close-icon])',
+      'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]):not([data-close-icon])',
     );
     (focusable ?? dialogRef.current)?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const root = dialogRef.current;
+        if (!root) return;
+        const nodes = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+          (el) => el.offsetParent !== null || el === document.activeElement,
+        );
+        if (nodes.length === 0) {
+          e.preventDefault();
+          root.focus();
+          return;
+        }
+        const first = nodes[0]!;
+        const last = nodes[nodes.length - 1]!;
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (!active || active === first || !root.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (!active || active === last || !root.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      prevFocused?.focus();
+      window.removeEventListener('keydown', onKeyDown, true);
+      if (prevFocused && document.contains(prevFocused)) {
+        prevFocused.focus();
+      }
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div
@@ -270,14 +303,15 @@ export function CustomDictModal({
     setNote('');
   };
 
-  const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(list, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = scope === 'user' ? 'dimsum-user-custom-dict.json' : 'dimsum-doc-custom-dict.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 500);
+  const handleExportJson = async () => {
+    const bytes = new TextEncoder().encode(JSON.stringify(list, null, 2));
+    const fileName =
+      scope === 'user' ? 'dimsum-user-custom-dict.json' : 'dimsum-doc-custom-dict.json';
+    try {
+      await saveBytesFile(bytes, fileName, 'application/json', '自訂詞庫檔 (.json)', ['json']);
+    } catch {
+      // ignore cancelled/failed export
+    }
   };
 
   return (
@@ -602,7 +636,9 @@ export function LayoutModal({ layout, onSave, onClose }: LayoutModalProps) {
             min={16}
             max={80}
             value={draft.width}
-            onChange={(e) => setDraft({ ...draft, width: Math.max(16, parseInt(e.target.value, 10) || 40) })}
+            onChange={(e) =>
+              setDraft({ ...draft, width: Math.min(80, Math.max(16, parseInt(e.target.value, 10) || 40)) })
+            }
           />
         </div>
         <div className="field">
@@ -613,7 +649,9 @@ export function LayoutModal({ layout, onSave, onClose }: LayoutModalProps) {
             min={8}
             max={50}
             value={draft.height}
-            onChange={(e) => setDraft({ ...draft, height: Math.max(8, parseInt(e.target.value, 10) || 26) })}
+            onChange={(e) =>
+              setDraft({ ...draft, height: Math.min(50, Math.max(8, parseInt(e.target.value, 10) || 26)) })
+            }
           />
         </div>
         <div className="field">
@@ -625,7 +663,7 @@ export function LayoutModal({ layout, onSave, onClose }: LayoutModalProps) {
             max={16}
             value={draft.defaultIndent}
             onChange={(e) =>
-              setDraft({ ...draft, defaultIndent: Math.max(0, parseInt(e.target.value, 10) || 0) })
+              setDraft({ ...draft, defaultIndent: Math.min(16, Math.max(0, parseInt(e.target.value, 10) || 0)) })
             }
           />
         </div>
@@ -640,7 +678,7 @@ export function LayoutModal({ layout, onSave, onClose }: LayoutModalProps) {
             onChange={(e) =>
               setDraft({
                 ...draft,
-                defaultHangingIndent: Math.max(0, parseInt(e.target.value, 10) || 0),
+                defaultHangingIndent: Math.min(16, Math.max(0, parseInt(e.target.value, 10) || 0)),
               })
             }
           />
@@ -1551,7 +1589,7 @@ export function AboutModal({
               官方 liblouis 英文／電腦點字引擎：v{liblouisWasmVersion || versions?.englishVersion || '載入中'}（UEB 1/2 級、US 1/2 級、Comp6、Comp8）
             </li>
             <li>
-              DAISY MathCAT 統一英文數學點字引擎（UEB Math）：v{mathCatVersion || '載入中'}（支援 Word OMML 與 MathType 公式轉譯）
+              DAISY MathCAT 統一英文數學點字引擎（UEB Math）：v{mathCatVersion || '載入中'}（支援 Word OMML、MathType 與 LaTeX 公式轉譯）
             </li>
             <li>專案檔格式：點心點譯專案檔（<code>.bxb</code>，亦支援匯入 <code>.brt</code> 點字檔）</li>
           </ul>

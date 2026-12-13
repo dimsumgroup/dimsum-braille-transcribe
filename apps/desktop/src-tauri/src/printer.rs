@@ -68,6 +68,7 @@ mod win32_spooler {
 
     const PRINTER_ENUM_LOCAL: Dword = 0x0000_0002;
     const PRINTER_ENUM_CONNECTIONS: Dword = 0x0000_0004;
+    const ERROR_INSUFFICIENT_BUFFER: i32 = 122;
 
     #[repr(C)]
     struct DocInfo1W {
@@ -115,6 +116,7 @@ mod win32_spooler {
             p_doc_info: *const DocInfo1W,
         ) -> Dword;
         fn EndDocPrinter(h_printer: Handle) -> Bool;
+        fn AbortPrinter(h_printer: Handle) -> Bool;
         fn StartPagePrinter(h_printer: Handle) -> Bool;
         fn EndPagePrinter(h_printer: Handle) -> Bool;
         fn WritePrinter(
@@ -178,7 +180,7 @@ mod win32_spooler {
         let mut returned: Dword = 0;
 
         unsafe {
-            EnumPrintersW(
+            let probe_ok = EnumPrintersW(
                 flags,
                 std::ptr::null_mut(),
                 2,
@@ -187,27 +189,43 @@ mod win32_spooler {
                 &mut needed,
                 &mut returned,
             );
+            if probe_ok == 0 {
+                let err = std::io::Error::last_os_error();
+                if err.raw_os_error() != Some(ERROR_INSUFFICIENT_BUFFER) {
+                    return Err(format!("查詢 Windows 打印機清單失敗 ({})", err));
+                }
+            }
             if needed == 0 {
                 return Ok(Vec::new());
             }
 
-            // Allocate 8-byte aligned storage for PRINTER_INFO_2W structs
-            let words = ((needed as usize) + 7) / 8;
-            let mut aligned_buf = vec![0u64; words];
-            let ok = EnumPrintersW(
-                flags,
-                std::ptr::null_mut(),
-                2,
-                aligned_buf.as_mut_ptr() as *mut u8,
-                (words * 8) as Dword,
-                &mut needed,
-                &mut returned,
-            );
-            if ok == 0 {
-                return Err(format!(
-                    "讀取 Windows 打印機清單失敗 ({})",
-                    std::io::Error::last_os_error()
-                ));
+            // Retry up to 3 times if a printer is added between probe and read
+            let mut aligned_buf: Vec<u64> = Vec::new();
+            let mut succeeded = false;
+            for _ in 0..3 {
+                let words = ((needed as usize) + 7) / 8;
+                aligned_buf = vec![0u64; words];
+                let ok = EnumPrintersW(
+                    flags,
+                    std::ptr::null_mut(),
+                    2,
+                    aligned_buf.as_mut_ptr() as *mut u8,
+                    (words * 8) as Dword,
+                    &mut needed,
+                    &mut returned,
+                );
+                if ok != 0 {
+                    succeeded = true;
+                    break;
+                }
+                let err = std::io::Error::last_os_error();
+                if err.raw_os_error() == Some(ERROR_INSUFFICIENT_BUFFER) && needed > 0 {
+                    continue;
+                }
+                return Err(format!("讀取 Windows 打印機清單失敗 ({})", err));
+            }
+            if !succeeded {
+                return Err("讀取 Windows 打印機清單失敗（緩衝區大小持續變動）".to_string());
             }
 
             let ptr = aligned_buf.as_ptr() as *const PrinterInfo2W;
@@ -264,7 +282,7 @@ mod win32_spooler {
 
             if StartPagePrinter(handle) == 0 {
                 let err = std::io::Error::last_os_error();
-                EndDocPrinter(handle);
+                AbortPrinter(handle);
                 ClosePrinter(handle);
                 return Err(format!("無法啟動點字打印頁面 ({})", err));
             }
@@ -282,13 +300,18 @@ mod win32_spooler {
                 ) == 0
                 {
                     let err = std::io::Error::last_os_error();
-                    EndPagePrinter(handle);
-                    EndDocPrinter(handle);
+                    AbortPrinter(handle);
                     ClosePrinter(handle);
                     return Err(format!("寫入 RAW 點字資料失敗 ({})", err));
                 }
                 if written == 0 {
-                    break;
+                    AbortPrinter(handle);
+                    ClosePrinter(handle);
+                    return Err(format!(
+                        "寫入 RAW 點字資料中斷（僅寫入 {}/{} 位元組）",
+                        offset,
+                        data.len()
+                    ));
                 }
                 offset += written as usize;
             }
@@ -351,12 +374,14 @@ mod cups_spooler {
             .spawn()
             .map_err(|e| format!("無法啟動 CUPS 列印命令 lp：{}", e))?;
 
+        let mut write_err: Option<std::io::Error> = None;
         if let Some(mut stdin) = child.stdin.take() {
-            stdin
-                .write_all(data)
-                .map_err(|e| format!("傳送 RAW 點字資料至打印機失敗：{}", e))?;
+            if let Err(e) = stdin.write_all(data) {
+                write_err = Some(e);
+            }
         }
 
+        // Always reap child process so lp never leaks as a zombie and stderr is surfaced
         let output = child
             .wait_with_output()
             .map_err(|e| format!("等待打印工作回傳失敗：{}", e))?;
@@ -368,6 +393,10 @@ mod cups_spooler {
             } else {
                 format!("CUPS 列印失敗：{}", stderr)
             });
+        }
+
+        if let Some(err) = write_err {
+            return Err(format!("傳送 RAW 點字資料至打印機失敗：{}", err));
         }
 
         Ok(())

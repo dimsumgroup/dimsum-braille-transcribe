@@ -39,6 +39,26 @@ export function decodeBxb(bytes: Uint8Array): BxbDocument {
   }
 
   const defaultLayout = createDefaultLayout();
+  const rawLayout: Partial<BxbDocument['layout']> =
+    parsed.layout && typeof parsed.layout === 'object' ? parsed.layout : {};
+  const finiteInt = (v: unknown, fallback: number, min: number, max: number) =>
+    typeof v === 'number' && Number.isFinite(v)
+      ? Math.max(min, Math.min(max, Math.floor(v)))
+      : fallback;
+
+  const paragraphs = parsed.paragraphs
+    .filter((p): p is BxbDocument['paragraphs'][number] => Boolean(p && typeof p === 'object'))
+    .map((p, idx) => ({
+      ...p,
+      id: typeof p.id === 'string' && p.id ? p.id : `p_${idx + 1}`,
+      align: p.align === 'center' || p.align === 'right' ? p.align : ('left' as const),
+      phrases: Array.isArray(p.phrases) ? p.phrases : [],
+    }));
+
+  const width = finiteInt(rawLayout.width, defaultLayout.width, 10, 120);
+  const height = finiteInt(rawLayout.height, defaultLayout.height, 5, 80);
+  const maxIndent = Math.min(20, width - 1);
+
   return {
     schemaVersion: 1,
     app: '點心點譯工具',
@@ -54,9 +74,18 @@ export function decodeBxb(bytes: Uint8Array): BxbDocument {
     },
     layout: {
       ...defaultLayout,
-      ...(parsed.layout ?? {}),
+      ...rawLayout,
+      width,
+      height,
+      defaultIndent: finiteInt(rawLayout.defaultIndent, defaultLayout.defaultIndent, 0, maxIndent),
+      defaultHangingIndent: finiteInt(
+        rawLayout.defaultHangingIndent,
+        defaultLayout.defaultHangingIndent,
+        0,
+        maxIndent,
+      ),
     },
-    paragraphs: parsed.paragraphs,
+    paragraphs: paragraphs.length > 0 ? paragraphs : [{ id: 'p_1', align: 'left', phrases: [] }],
     customDict: Array.isArray(parsed.customDict) ? parsed.customDict : [],
   };
 }

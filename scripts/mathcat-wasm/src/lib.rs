@@ -29,18 +29,20 @@ unsafe fn read_utf8_arg(ptr: *const u8, len: usize) -> Result<String, String> {
 #[no_mangle]
 pub extern "C" fn mathcat_alloc(len: usize) -> *mut u8 {
     let cap = len.max(1);
-    let mut buf = Vec::<u8>::with_capacity(cap);
-    let ptr = buf.as_mut_ptr();
-    std::mem::forget(buf);
-    ptr
+    let Ok(layout) = std::alloc::Layout::from_size_align(cap, 1) else {
+        return std::ptr::null_mut();
+    };
+    unsafe { std::alloc::alloc(layout) }
 }
 
 #[no_mangle]
 pub extern "C" fn mathcat_free(ptr: *mut u8, len: usize) {
     if !ptr.is_null() {
         let cap = len.max(1);
-        unsafe {
-            let _ = Vec::from_raw_parts(ptr, 0, cap);
+        if let Ok(layout) = std::alloc::Layout::from_size_align(cap, 1) {
+            unsafe {
+                std::alloc::dealloc(ptr, layout);
+            }
         }
     }
 }

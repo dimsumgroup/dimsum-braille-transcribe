@@ -272,8 +272,10 @@ function preprocessLinearMath(input: string): string {
     .replace(/\\beta\b/g, 'β')
     .replace(/\\gamma\b/g, 'γ')
     .replace(/\\cdot\b/g, '⋅')
-    .replace(/\\left\s*/g, '')
-    .replace(/\\right\s*/g, '')
+    .replace(/\\left(?![A-Za-z])\s*\./g, '')
+    .replace(/\\right(?![A-Za-z])\s*\./g, '')
+    .replace(/\\left(?![A-Za-z])\s*/g, '')
+    .replace(/\\right(?![A-Za-z])\s*/g, '')
     .replace(/\\(sin|cos|tan|csc|sec|cot|arcsin|arccos|arctan|log|ln|lim)\b/g, '$1');
 
   return out.trim();
@@ -291,11 +293,16 @@ function asSingleMathmlNode(expr: ParsedExpr): string {
   return expr.nodeCount === 1 ? expr.mml : `<mrow>${expr.mml}</mrow>`;
 }
 
+const MAX_LINEAR_DEPTH = 48;
+
 class LinearMathParser {
   private pos = 0;
   private readonly chars: string[];
 
-  constructor(private readonly src: string) {
+  constructor(
+    private readonly src: string,
+    private readonly depth = 0,
+  ) {
     this.chars = Array.from(src);
   }
 
@@ -367,7 +374,11 @@ class LinearMathParser {
   }
 
   private parseSubExpr(subSrc: string): ParsedExpr {
-    return new LinearMathParser(subSrc).parseAll();
+    if (this.depth >= MAX_LINEAR_DEPTH) {
+      const escaped = escapeXml(subSrc);
+      return escaped ? { mml: `<mi>${escaped}</mi>`, nodeCount: 1 } : { mml: '', nodeCount: 0 };
+    }
+    return new LinearMathParser(subSrc, this.depth + 1).parseAll();
   }
 
   parseAll(): ParsedExpr {
@@ -489,7 +500,8 @@ class LinearMathParser {
         if (this.peek() === '[') {
           rootDeg = this.readBalancedBrackets();
         }
-        const radSrc = this.readBalancedBraces() || (this.chars[this.pos++] ?? '');
+        this.skipSpaces();
+        const radSrc = this.peek() === '{' ? this.readBalancedBraces() : (this.chars[this.pos++] ?? '');
         const rad = this.parseSubExpr(radSrc);
         const mml = rootDeg
           ? `<mroot>${asSingleMathmlNode(rad)}${asSingleMathmlNode(this.parseSubExpr(rootDeg))}</mroot>`
@@ -512,8 +524,8 @@ class LinearMathParser {
       }
     }
 
-    // Radical symbol √(...) or √x or ∛
-    if (ch === '√' || ch === '∛') {
+    // Radical symbol √(...) or √x or ∛ or ∜
+    if (ch === '√' || ch === '∛' || ch === '∜') {
       this.pos++;
       this.skipSpaces();
       let innerExpr: ParsedExpr;
@@ -530,23 +542,22 @@ class LinearMathParser {
       const mml =
         ch === '∛'
           ? `<mroot>${asSingleMathmlNode(innerExpr)}<mn>3</mn></mroot>`
-          : `<msqrt>${asSingleMathmlNode(innerExpr)}</msqrt>`;
+          : ch === '∜'
+            ? `<mroot>${asSingleMathmlNode(innerExpr)}<mn>4</mn></mroot>`
+            : `<msqrt>${asSingleMathmlNode(innerExpr)}</msqrt>`;
       return this.attachTrailingScripts({ mml, nodeCount: 1 }, [mml], 'group');
     }
 
-    // Grouping (...) -> check if followed cleanly by scripts or `/` so MathCAT understands `(p^2q)^3`
+    // Grouping (...) -> check if followed cleanly by scripts or used as numerator/denominator of `/`
     if (ch === '(') {
       const innerSrc = this.readBalancedParens();
       const innerExpr = this.parseSubExpr(innerSrc);
       const parenMml = `<mo>(</mo>${innerExpr.mml}<mo>)</mo>`;
       const wrappedExpr: ParsedExpr = { mml: parenMml, nodeCount: 2 + innerExpr.nodeCount };
-      // Check if followed by `^` or `_` WITHOUT space (e.g. `(p^2q)^3`) OR followed by `/` (`(x+1)/(x-1)`)
-      const nextCh = this.peek();
       const res = this.attachTrailingScripts(wrappedExpr, [parenMml], 'group');
-      if (res.kind !== 'script' && nextCh === '/') {
+      if (res.kind !== 'script') {
         return { ...res, wrappedParenInner: innerExpr };
       }
-      // Also handle explicit `<mrow>(...)</mrow>` cleanly if scripted, else return `<mo>(</mo>...<mo>)</mo>`
       return res;
     }
 
@@ -651,8 +662,54 @@ class LinearMathParser {
       return this.attachTrailingScripts({ mml, nodeCount: 1 }, [mml], 'ident');
     }
 
-    // Latin identifiers (functions, geometric uppercase names, units, or single-letter variables)
+    // Latin identifiers (units, functions, geometric uppercase names, or single-letter variables)
     if (isLatinLetter(ch)) {
+      // Scan contiguous mixed-case Latin letters first so SI units like `Hz`, `kPa`, `mL`, `kW`, `min`, `sec`
+      // are recognized in unit contexts before MATH_FUNCTIONS or uppercase/lowercase splitting.
+      let mixEnd = this.pos + 1;
+      while (mixEnd < this.chars.length && isLatinLetter(this.chars[mixEnd]!)) {
+        mixEnd++;
+      }
+      const mixedWord = this.chars.slice(this.pos, mixEnd).join('');
+      const mixedLower = mixedWord.toLowerCase();
+
+      if (UNIT_WORDS.has(mixedLower)) {
+        let hasSlashToUnit = false;
+        if (mixedWord.length >= 2) {
+          let k = mixEnd;
+          while (k < this.chars.length && (this.chars[k] === ' ' || this.chars[k] === '\t')) k++;
+          if (k < this.chars.length && this.chars[k] === '/') {
+            k++;
+            while (k < this.chars.length && (this.chars[k] === ' ' || this.chars[k] === '\t')) k++;
+            let mEnd = k;
+            while (mEnd < this.chars.length && isLatinLetter(this.chars[mEnd]!)) {
+              mEnd++;
+            }
+            const rhsUnit = this.chars.slice(k, mEnd).join('').toLowerCase();
+            if (UNIT_WORDS.has(rhsUnit)) {
+              hasSlashToUnit = true;
+            }
+          }
+        }
+        const isNumberThenUnit = hadSpaceBefore && prevKind === 'num';
+        const isDenominatorUnit = prevKind === 'unit-slash';
+        if (isNumberThenUnit || isDenominatorUnit || hasSlashToUnit) {
+          this.pos = mixEnd;
+          const unitMi = `<mi class="MathML-unit">${mixedWord}</mi>`;
+          const scripted = this.attachTrailingScripts({ mml: unitMi, nodeCount: 1 }, [unitMi], 'ident');
+          const hasLeadingSpace = isNumberThenUnit
+            ? true
+            : hasSlashToUnit
+              ? hadSpaceBefore && prevKind !== 'none' && prevKind !== 'op'
+              : false;
+          return {
+            ...scripted,
+            isUnit: true,
+            hasLeadingSpace,
+          };
+        }
+      }
+
       // Check if uppercase word of >=2 letters (e.g. `ABD`, `AFD`, `AC`, `DE`)
       if (ch >= 'A' && ch <= 'Z') {
         let j = this.pos + 1;
@@ -665,7 +722,7 @@ class LinearMathParser {
         return this.attachTrailingScripts({ mml, nodeCount: 1 }, [mml], 'ident');
       }
 
-      // Lowercase run (could be function `sin`/`cos`/`log`/`ln`, unit `cm`/`km`, or implicit mult `mn`/`pq`/`bi`)
+      // Lowercase run (could be function `sin`/`cos`/`log`/`ln` or implicit mult `mn`/`pq`/`bi`)
       let j = this.pos + 1;
       while (j < this.chars.length && this.chars[j]! >= 'a' && this.chars[j]! <= 'z') {
         j++;
@@ -680,46 +737,6 @@ class LinearMathParser {
         this.pos += matchedFunc.length;
         const mml = `<mi>${matchedFunc}</mi>`;
         return this.attachTrailingScripts({ mml, nodeCount: 1 }, [mml], 'ident');
-      }
-
-      // Check measurement unit:
-      //  A. Preceded by whitespace after a number (`45 cm^3`, `60 km/h`, `9.8 m/s^2`)
-      //  B. Denominator unit right after a unit slash (`km/h`, `g/cm^3`, `m/s^2`)
-      //  C. Multi-letter unit directly followed by `/` and another unit (`單位為 km/h`, `x km/h`)
-      let hasSlashToUnit = false;
-      if (lowerRun.length >= 2 && UNIT_WORDS.has(lowerRun)) {
-        let k = j;
-        while (k < this.chars.length && (this.chars[k] === ' ' || this.chars[k] === '\t')) k++;
-        if (k < this.chars.length && this.chars[k] === '/') {
-          k++;
-          while (k < this.chars.length && (this.chars[k] === ' ' || this.chars[k] === '\t')) k++;
-          let mEnd = k;
-          while (mEnd < this.chars.length && this.chars[mEnd]! >= 'a' && this.chars[mEnd]! <= 'z') {
-            mEnd++;
-          }
-          const rhsUnit = this.chars.slice(k, mEnd).join('');
-          if (UNIT_WORDS.has(rhsUnit)) {
-            hasSlashToUnit = true;
-          }
-        }
-      }
-
-      const isNumberThenUnit = hadSpaceBefore && prevKind === 'num' && UNIT_WORDS.has(lowerRun);
-      const isDenominatorUnit = prevKind === 'unit-slash' && UNIT_WORDS.has(lowerRun);
-      if (isNumberThenUnit || isDenominatorUnit || hasSlashToUnit) {
-        this.pos = j;
-        const unitMi = `<mi class="MathML-unit">${lowerRun}</mi>`;
-        const scripted = this.attachTrailingScripts({ mml: unitMi, nodeCount: 1 }, [unitMi], 'ident');
-        const hasLeadingSpace = isNumberThenUnit
-          ? true
-          : hasSlashToUnit
-            ? hadSpaceBefore && prevKind !== 'none' && prevKind !== 'op'
-            : false;
-        return {
-          ...scripted,
-          isUnit: true,
-          hasLeadingSpace,
-        };
       }
 
       // Default: single lowercase variable char (`m`, `n`, `x`, `y`, `k`, `p`, `q`, `b`, `i`) so implicit mult `3mn` -> `<mn>3</mn><mi>m</mi><mi>n</mi>`

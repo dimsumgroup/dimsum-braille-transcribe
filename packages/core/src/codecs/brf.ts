@@ -89,6 +89,7 @@ export function importBrf(
   bytes: Uint8Array,
   filename = '匯入的點字檔',
   mode: BrailleMode = 'C',
+  englishSubMode: 'ueb-g1' | 'ueb-g2' | 'us-g1' | 'us-g2' | 'comp6' | 'comp8' = 'ueb-g2',
 ): BxbDocument {
   const raw = new TextDecoder('utf-8', { fatal: false }).decode(bytes).replace(/^\uFEFF/, '');
   const pages = raw.split('\x0c');
@@ -124,17 +125,18 @@ export function importBrf(
     paragraphs.push({ id: nextId('p'), align: 'left', phrases: [] });
   }
 
+  const cleanName = filename.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? filename;
   const now = new Date().toISOString();
   return {
     schemaVersion: 1,
     app: '點心點譯工具',
     metadata: {
-      title: filename.replace(/\.(brf|brl)$/i, ''),
+      title: cleanName.replace(/\.(brf|brl)$/i, '') || '匯入的點字檔',
       author: '',
       createdAt: now,
       updatedAt: now,
       defaultMode: mode,
-      englishSubMode: 'ueb-g2',
+      englishSubMode,
       importedFrom: 'brf',
     },
     layout: createDefaultLayout(),

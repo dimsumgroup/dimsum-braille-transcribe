@@ -193,6 +193,9 @@ export class LiblouisEngine {
     const mod = this.requireModule();
     const len = mod.lengthBytesUTF8(str) + 1;
     const ptr = mod._malloc(len);
+    if (!ptr) {
+      throw new Error('Liblouis WASM memory allocation failed (out of memory).');
+    }
     mod.stringToUTF8(str, ptr, len);
     return ptr;
   }
@@ -203,44 +206,66 @@ export class LiblouisEngine {
     const inlen = codePoints.length;
     if (inlen === 0) return '';
 
-    // Allocate generous output buffer (up to 6x input length + 64 cells)
-    const maxOutLen = Math.max(256, inlen * 6 + 64);
-
     const tablePtr = this.allocCString(tableName);
     const inPtr = mod._malloc(inlen * 4);
-    const outPtr = mod._malloc(maxOutLen * 4);
     const outLenPtr = mod._malloc(4);
+    if (!inPtr || !outLenPtr) {
+      if (tablePtr) mod._free(tablePtr);
+      if (inPtr) mod._free(inPtr);
+      if (outLenPtr) mod._free(outLenPtr);
+      throw new Error('Liblouis WASM memory allocation failed (out of memory).');
+    }
 
     try {
       const inIndex = inPtr >>> 2;
       for (let i = 0; i < inlen; i++) {
         mod.HEAPU32[inIndex + i] = codePoints[i]!;
       }
-      mod.HEAP32[outLenPtr >>> 2] = maxOutLen;
 
-      mod._lou_wasm_clear_error();
-      const ok = reverse
-        ? mod._lou_wasm_back_translate(tablePtr, inPtr, inlen, outPtr, outLenPtr, UNICODE_BRAILLE_MODE)
-        : mod._lou_wasm_translate(tablePtr, inPtr, inlen, outPtr, outLenPtr, UNICODE_BRAILLE_MODE);
+      // Unmapped CJK/emoji can expand up to ~9 cells per code point; start at 12x + 128
+      // and retry with a larger buffer if output fills capacity to prevent silent truncation.
+      let maxOutLen = Math.max(512, inlen * 12 + 128);
+      const MAX_ATTEMPTS = 4;
 
-      if (!ok) {
-        const err = mod.UTF8ToString(mod._lou_wasm_last_error());
-        throw new Error(
-          `liblouis ${reverse ? 'backTranslate' : 'translate'} failed for table "${tableName}": ${err || 'unknown error'}`,
-        );
+      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+        const outPtr = mod._malloc(maxOutLen * 4);
+        if (!outPtr) {
+          throw new Error('Liblouis WASM output buffer allocation failed (out of memory).');
+        }
+        try {
+          mod.HEAP32[outLenPtr >>> 2] = maxOutLen;
+          mod._lou_wasm_clear_error();
+          const ok = reverse
+            ? mod._lou_wasm_back_translate(tablePtr, inPtr, inlen, outPtr, outLenPtr, UNICODE_BRAILLE_MODE)
+            : mod._lou_wasm_translate(tablePtr, inPtr, inlen, outPtr, outLenPtr, UNICODE_BRAILLE_MODE);
+
+          if (!ok) {
+            const err = mod.UTF8ToString(mod._lou_wasm_last_error());
+            throw new Error(
+              `liblouis ${reverse ? 'backTranslate' : 'translate'} failed for table "${tableName}": ${err || 'unknown error'}`,
+            );
+          }
+
+          const outLen = mod.HEAP32[outLenPtr >>> 2]!;
+          if (outLen >= maxOutLen - 1 && attempt + 1 < MAX_ATTEMPTS) {
+            maxOutLen *= 2;
+            continue;
+          }
+
+          const outIndex = outPtr >>> 2;
+          const outChars: string[] = new Array(outLen);
+          for (let i = 0; i < outLen; i++) {
+            outChars[i] = String.fromCodePoint(mod.HEAPU32[outIndex + i]!);
+          }
+          return outChars.join('');
+        } finally {
+          mod._free(outPtr);
+        }
       }
-
-      const outLen = mod.HEAP32[outLenPtr >>> 2]!;
-      const outIndex = outPtr >>> 2;
-      const outChars: string[] = new Array(outLen);
-      for (let i = 0; i < outLen; i++) {
-        outChars[i] = String.fromCodePoint(mod.HEAPU32[outIndex + i]!);
-      }
-      return outChars.join('');
+      return '';
     } finally {
       mod._free(tablePtr);
       mod._free(inPtr);
-      mod._free(outPtr);
       mod._free(outLenPtr);
     }
   }

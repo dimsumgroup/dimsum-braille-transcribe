@@ -24,7 +24,13 @@ def main() -> None:
     dict_meta = json.loads((CORE_ASSETS / "dimsum_dict_meta.json").read_text(encoding="utf-8"))
     en_meta = json.loads((CORE_ASSETS / "liblouis" / "english-tables-meta.json").read_text(encoding="utf-8"))
     math_meta_path = CORE_ASSETS / "mathcat" / "mathcat-meta.json"
-    math_meta = json.loads(math_meta_path.read_text(encoding="utf-8")) if math_meta_path.exists() else None
+    math_wasm_path = CORE_ASSETS / "mathcat" / "mathcat.wasm"
+    math_mjs_path = CORE_ASSETS / "mathcat" / "mathcat.mjs"
+    math_meta = (
+        json.loads(math_meta_path.read_text(encoding="utf-8"))
+        if math_meta_path.exists() and math_wasm_path.exists()
+        else None
+    )
 
     manifest = {
         "schemaVersion": 1,
@@ -81,10 +87,10 @@ def main() -> None:
     shutil.copy2(CORE_ASSETS / "liblouis" / "english-tables.json.gz", WEB_TABLES_DIR / "english-tables.json.gz")
     shutil.copy2(CORE_ASSETS / "liblouis" / "liblouis.wasm", WEB_LIBLOUIS_DIR / "liblouis.wasm")
     shutil.copy2(CORE_ASSETS / "liblouis" / "liblouis.mjs", WEB_LIBLOUIS_DIR / "liblouis.mjs")
-    if (CORE_ASSETS / "mathcat" / "mathcat.wasm").exists():
-        shutil.copy2(CORE_ASSETS / "mathcat" / "mathcat.wasm", WEB_MATHCAT_DIR / "mathcat.wasm")
-    if (CORE_ASSETS / "mathcat" / "mathcat.mjs").exists():
-        shutil.copy2(CORE_ASSETS / "mathcat" / "mathcat.mjs", WEB_MATHCAT_DIR / "mathcat.mjs")
+    if math_wasm_path.exists():
+        shutil.copy2(math_wasm_path, WEB_MATHCAT_DIR / "mathcat.wasm")
+    if math_mjs_path.exists():
+        shutil.copy2(math_mjs_path, WEB_MATHCAT_DIR / "mathcat.mjs")
 
     manifest_json = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
     (CORE_ASSETS / "tables-manifest.json").write_text(manifest_json, encoding="utf-8")

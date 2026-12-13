@@ -58,10 +58,10 @@ export function extractFileName(filePath: string): string {
   return idx >= 0 ? cleaned.slice(idx + 1) : cleaned;
 }
 
-/** Strip a known document extension (`.bxb`, `.brt`, `.brf`, `.brl`, `.docx`, `.rtf`, `.txt`, `.tex`, `.md`) for display title. */
+/** Strip a known document extension (`.bxb`, `.brt`, `.brf`, `.brl`, `.docx`, `.rtf`, `.txt`, `.tex`, `.md`, `.markdown`) for display title. */
 export function stripDocumentExtension(fileName: string): string {
   const bare = extractFileName(fileName);
-  const stripped = bare.replace(/\.(bxb|brt|brf|brl|docx|rtf|txt|tex|md)$/i, '').trim();
+  const stripped = bare.replace(/\.(bxb|brt|brf|brl|docx|rtf|txt|tex|md|markdown)$/i, '').trim();
   return stripped || '未命名文件';
 }
 
@@ -227,7 +227,16 @@ export function supportsWebOpenFilePicker(): boolean {
 function buildWebPickerTypes(filterLabel: string, extensions: string[]): FilePickerAcceptType[] {
   const dotExts = extensions.map((ext) => (ext.startsWith('.') ? ext.toLowerCase() : `.${ext.toLowerCase()}`));
   if (dotExts.length === 0) return [];
-  const allText = dotExts.every((e) => e === '.txt' || e === '.brf' || e === '.brl' || e === '.rtf' || e === '.tex' || e === '.md');
+  const allText = dotExts.every(
+    (e) =>
+      e === '.txt' ||
+      e === '.brf' ||
+      e === '.brl' ||
+      e === '.rtf' ||
+      e === '.tex' ||
+      e === '.md' ||
+      e === '.markdown',
+  );
   const mime = allText ? 'text/plain' : 'application/octet-stream';
   return [
     {
@@ -308,7 +317,7 @@ export async function pickWebOpenFile(): Promise<
           description: '點字及文字檔案',
           accept: {
             'application/octet-stream': ['.bxb', '.brt', '.docx'],
-            'text/plain': ['.brf', '.brl', '.txt', '.rtf', '.tex', '.md'],
+            'text/plain': ['.brf', '.brl', '.txt', '.rtf', '.tex', '.md', '.markdown'],
           },
         },
         {

@@ -26,14 +26,27 @@ import {
 } from '../document/model.js';
 
 function decodeXmlEntities(str: string): string {
-  return str
-    .replace(/&apos;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#([0-9]+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
-    .replace(/&amp;/g, '&');
+  if (!str.includes('&')) return str;
+  return str.replace(/&(?:apos|quot|lt|gt|amp|#x[0-9a-fA-F]+|#[0-9]+);/g, (m) => {
+    switch (m) {
+      case '&apos;':
+        return "'";
+      case '&quot;':
+        return '"';
+      case '&lt;':
+        return '<';
+      case '&gt;':
+        return '>';
+      case '&amp;':
+        return '&';
+      default: {
+        const cp = m.startsWith('&#x')
+          ? parseInt(m.slice(3, -1), 16)
+          : parseInt(m.slice(2, -1), 10);
+        return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+      }
+    }
+  });
 }
 
 function parseAttributes(attrString: string): Record<string, string> {
@@ -50,7 +63,7 @@ function parseAttributes(attrString: string): Record<string, string> {
 
 function parsePhrasesFromParagraphXml(innerXml: string): PhraseToken[] {
   const phrases: PhraseToken[] = [];
-  const phRe = /<ph\b([^>]*?)\/>/g;
+  const phRe = /<ph\b((?:[^"'>]|"[^"]*"|'[^']*')*)\/>/g;
   let m: RegExpExecArray | null;
   while ((m = phRe.exec(innerXml)) !== null) {
     const attrs = parseAttributes(m[1]!);
@@ -141,17 +154,20 @@ export function importBrt(bytes: Uint8Array, filename = '匯入的點字文件')
     if (fl.includes('$page') || fc.includes('$page') || fr.includes('$page')) {
       layout.showPageNumbers = true;
       layout.pageNumberPosition = 'bottom-right';
+      if (!headerMatch) {
+        layout.headerRight = '';
+      }
     }
     bodyXml = bodyXml.replace(/<footer\b[^>]*>[\s\S]*?<\/footer>/gi, '');
   }
 
-  // Parse body paragraphs across all <section>/<column>
+  // Parse body paragraphs across all <section>/<column> (handles self-closing `<paragraph/>`)
   const paragraphs: Paragraph[] = [];
-  const paraRe = /<paragraph\b([^>]*)>([\s\S]*?)<\/paragraph>/gi;
+  const paraRe = /<paragraph\b((?:[^"'>]|"[^"]*"|'[^']*')*?)(?:\/>|>([\s\S]*?)<\/paragraph>)/gi;
   let pm: RegExpExecArray | null;
   while ((pm = paraRe.exec(bodyXml)) !== null) {
     const pAttrs = parseAttributes(pm[1]!);
-    const phrases = parsePhrasesFromParagraphXml(pm[2]!);
+    const phrases = pm[2] !== undefined ? parsePhrasesFromParagraphXml(pm[2]) : [];
     const firstIndent =
       pAttrs['indent'] !== undefined ? parseInt(pAttrs['indent'], 10) : undefined;
     const hangIndent =

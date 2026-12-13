@@ -33,7 +33,7 @@
   - 內建 **Perkins 六鍵點字輸入模式**（`Alt+6` 開關：`F / D / S` 對應 1/2/3 點，`J / K / L` 對應 4/5/6 點，`Space` 空格），在無點字鍵盤的一般筆電上也能高速輸入 6 點點字。
 - **專屬 `.bxb` 專案檔 ＋ 支援多種常見檔案匯入**
   - 支援直接開啟並匯入 **`.brt`** 點字檔案（方便使用者讀取既有文件），**儲存時一律儲存為 `.bxb` 專案檔**，不覆蓋原檔。
-  - 同時支援匯入 **`.docx`（Word）**、**`.rtf`**、**`.tex`**、**`.md`**、**`.brf`（格式化點字）**、**`.brl`（Unicode 點字）**、**`.txt`（UTF-8 / UTF-16 / Big5-HKSCS）**，以及匯出 **格式化點字 `.brf`**、**Unicode 點字 `.brl`** 與**純文字 `.txt`**。
+  - 同時支援匯入 **`.docx`（Word）**、**`.rtf`**、**`.tex`**、**`.md` / `.markdown`**、**`.brf`（已排版點字）**、**`.brl`（未排版點字）**、**`.txt`（UTF-8 / UTF-16 / Big5-HKSCS）**，以及統一透過「**匯出點字檔…**」匯出**已排版點字 `.brf`**（依目前格式設定斷行分頁）或**未排版點字 `.brl`**（ASCII 大寫／ASCII 小寫／Unicode 點字），並可直接**匯出印刷字檔 `.txt`**。
 - **雙重列印方式（點字打印機 RAW 直印 ＋ 格式化點字 `.brf` 匯出）**
   - 內建點字自動斷行分頁預覽（預設 40 格 × 26 行、首行縮排 2 格、頁首右上角頁碼，可自由自訂）。
   - **Windows / macOS 桌面版**支援直接以 **RAW 模式**傳送 7-bit ASCII BRF 至點字打印機（Windows 使用原生 Win32 `winspool.drv`，macOS 使用 CUPS `lp -o raw`），亦支援匯出格式化點字 `.brf` 交由 Index BrailleApp 或 Duxbury 列印。
@@ -48,25 +48,24 @@
 | 功能 | Windows | macOS |
 | :--- | :--- | :--- |
 | 開啟系統原生功能表列 | `Alt` / `F10` / `Alt+F/E/T/O/V/H` | `VO+M`（頂部選單列） |
-| 切換文字編輯區 ↔ 點字編輯區 | `F6` 或 `Ctrl+Tab` | `F6` 或 `Cmd+Tab` |
-| 切換點字模式（文字/粵語/二級/一級/六點/八點） | `Alt+0` / `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4` | `Option+0` – `Option+4` |
+| 切換文字編輯區 ↔ 點字編輯區 | `F6` 或 `Ctrl+Tab` | `F6` 或 `Ctrl+Tab` |
+| 切換廣東話／英文／電腦點字模式（半形／US 1級／US 2級／Comp6／粵語） | `Alt+0` / `1` / `2` / `3` / `4` | `Option+0` – `Option+4` |
+| 切換 UEB 1級 / UEB 2級 / 8點電腦點字（Comp8） | `Ctrl+Alt+1` / `2` / `3` | `Cmd+Shift+1` / `2` / `3` |
 | 開關數學試卷模式（算式優先 / UEB 數學） | `Alt+5` | `Option+5` |
 | 切換 Perkins 六鍵點字輸入模式 | `Alt+6` | `Option+6` |
 | 插入 UEB 數學符號與公式 | `Ctrl+Shift+M` | `Cmd+Shift+M` |
-| 切換英文子表（UEB 2級 / UEB 1級 / US 2級） | `Ctrl+Alt+1` / `2` / `3` | `Cmd+Shift+1` / `2` / `3` |
 | 開新檔案 / 開啟檔案 / 儲存 `.bxb` / 另存 `.bxb` | `Ctrl+N` / `O` / `S` / `Ctrl+Shift+S` | `Cmd+N` / `O` / `S` / `Cmd+Shift+S` |
 | 列印預覽與點字列印（RAW / 格式化點字 `.brf`） | `Ctrl+P` | `Cmd+P` |
 | 段落對齊（靠左 / 置中 / 靠右） | `Ctrl+L` / `Ctrl+E` / `Ctrl+R` | `Cmd+L` / `Cmd+E` / `Cmd+R` |
-| 減少 / 增加首行縮排 | `F7` / `Shift+F7` | `F7` / `Shift+F7` |
-| 減少 / 增加段點（懸掛）縮排 | `F8` / `Shift+F8` | `F8` / `Shift+F8` |
+| 增加 / 減少段點（懸掛）縮排 | `F7` / `Shift+F7` | `F7` / `Shift+F7` |
+| 增加 / 減少首行縮排 | `F8` / `Shift+F8` | `F8` / `Shift+F8` |
 | 插入或取消段前分頁 | `Ctrl+Enter` | `Cmd+Enter` |
-| 設定 / 取消選取標記 | `F11` / `Ctrl+F11` | `F11` / `Cmd+F11` |
-| 手動翻譯片語（逐句校對） | `Shift+F11` | `Shift+F11` |
-| 自訂詞庫（個人 / 文件） | `F12` | `F12` |
-| 尋找 / 尋找下一個 / 取代 / 前往頁行欄 | `Ctrl+F` / `F3` / `Ctrl+H` / `Ctrl+G` | `Cmd+F` / `F3` / `Cmd+H` / `Cmd+G` |
+| 自動重新翻譯（保留已鎖定） / 手動翻譯與候選 / 自訂詞庫 | `F11` / `Shift+F11` / `Ctrl+F11` | `F11` / `Shift+F11` / `Cmd+F11` |
+| 鎖定 / 解鎖目前詞元翻譯 | `F12` | `F12` |
+| 標記手動選取起點 / 落實選取範圍 | `Ctrl+[` / `Ctrl+]` | `Cmd+[` / `Cmd+]` |
+| 尋找 / 尋找下一個 / 取代 / 全部取代 / 前往頁行欄 | `Ctrl+F` / `F3` / `Ctrl+H` / `F4` / `Ctrl+G` | `Cmd+F` / `F3` / `Cmd+H` / `F4` / `Cmd+G` |
 | 開啟字表與程式更新中心 | `Ctrl+Shift+U`（或 `Alt+H`） | `Cmd+Shift+U` |
-| 報讀目前位置 / 點字格數 / 字數 / 點字模式 | `Alt+Shift+P` / `B` / `W` / `R` | `Option+Shift+P` / `B` / `W` / `R` |
-| 切換全形轉半形 | `F4` | `F4` |
+| 報讀目前頁碼 / 點字模式 / 視窗狀態 / 段落行列位置 | `Alt+Shift+P` / `B` / `W` / `R` | `Option+Shift+P` / `B` / `W` / `R` |
 | 使用者說明文件與快捷鍵 | `F1` | `F1` |
 
 ---
@@ -91,10 +90,10 @@ dimsum-braille-transcribe/
 ├── packages/core/                 # @dimsum/core：純 TypeScript 雙向引擎、排版與檔案編解碼器
 │   ├── src/cantonese/             # 點心粵語正向／反向轉譯引擎、標點與單格字處理
 │   ├── src/english/               # liblouis WASM 英文與電腦點字引擎
-│   ├── src/math/                  # MathCAT WASM UEB 數學點字、OMML/MTEF(MathType) 與算式解析器
+│   ├── src/math/                  # MathCAT WASM UEB 數學點字、LaTeX、OMML/MTEF(MathType) 與算式解析器
 │   ├── src/translator/            # 中英數混排智慧分詞與雙向同步協調器
 │   ├── src/document/              # .bxb 文件模型與 40×26 點字自動換行分頁引擎
-│   ├── src/codecs/                # .bxb / .brt（僅讀取）/ .brf / .txt / .docx(含公式) / .rtf
+│   ├── src/codecs/                # .bxb / .brt（僅讀取）/ .brf / .brl / .txt / .docx(含公式) / .rtf / .tex / .md
 │   └── src/updates/               # 字表版本比對與 WebCrypto SHA-256 驗證
 ├── apps/web/                      # @dimsum/web：無障礙 React + Vite PWA 網頁版前端
 ├── apps/desktop/                  # @dimsum/desktop：Tauri v2 Windows / macOS 原生桌面包裝

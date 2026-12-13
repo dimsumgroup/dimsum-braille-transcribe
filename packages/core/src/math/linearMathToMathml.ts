@@ -67,10 +67,15 @@ const UNIT_WORDS = new Set([
   'rad',
   'pa',
   'kpa',
+  'kw',
+  'kj',
+  'ms',
+  'mol',
   'm',
   'g',
   's',
   'l',
+  'h',
 ]);
 
 const UNICODE_SUPERSCRIPTS: Record<string, string> = {
@@ -209,6 +214,7 @@ function preprocessLinearMath(input: string): string {
   let out = normalizeMathUnicodeAlnum(input)
     .replace(/\u2013/g, '-') // En-dash inside math -> minus
     .replace(/\u2212/g, '-') // Unicode minus -> ASCII minus for uniform parsing
+    .replace(/\u00b7/g, '⋅') // Middle dot inside math -> multiplication dot operator
     .replace(/×/g, '×')
     .replace(/÷/g, '÷')
     .replace(/\s*\.\.\.\s*/g, '…')
@@ -382,29 +388,42 @@ class LinearMathParser {
       if (!baseItem) break;
 
       // Check for inline slash fraction `A / B` (WITHOUT crossing binary operators, parens, spaces around + - = etc.)
-      // Keep `7/12`, `1/u`, `y/2`, `(x+1)/(x-1)`, `sin^2(x)/2` grouped as `<mfrac>`
-      // Note: Do NOT grab leading `f(x)` across `/` if the user wrote `f(20/9)` (the `/` is inside `(...)`!).
+      // Keep `7/12`, `1/u`, `y/2`, `(x+1)/(x-1)`, `sin^2(x)/2` grouped as `<mfrac>`,
+      // while compound measurement units (`60 km/h`, `9.8 m/s^2`, `2.5 g/cm^3`) keep inline solidus `<mo>/</mo>`.
       const savePos = this.pos;
       this.skipSpaces();
       if (this.peek() === '/') {
-        // Wait: distinguish fraction `7/12` from `(1/2 + 3)/...`: here `baseItem` is just the numerator atom immediately before `/`
         this.pos++; // consume '/'
         const denHadSpace = this.skipSpaces();
-        const denItem = this.readAtomWithScripts(denHadSpace, 'op');
+        const denItem = this.readAtomWithScripts(
+          denHadSpace,
+          baseItem.isUnit ? 'unit-slash' : 'op',
+        );
         if (denItem) {
-          // Wait: if numerator had outer parens added solely for grouping like `(x^2-1)/(x+2)`, strip outer `(...)`?
-          // Keep parens if meaningful, OR actually for `(x-1)/(x+2)` keeping or stripping: in math `mfrac` itself provides grouping if outer parens wrap the whole numerator. Wait: keep `(p^2q)^3`! Only unwrap if user wrote plain `(a+b)` right before `/` AND `/` is followed by denominator. Let's unwrap single redundant outer `( ... )` in `num`/`den` of `a/b` ONLY when not raised to a power like `(p+1)^2`!
+          if (baseItem.hasLeadingSpace) {
+            nodes.push('<mspace width="0.25em"/>');
+          }
+          if (baseItem.isUnit && denItem.isUnit) {
+            for (const n of baseItem.nodes) {
+              nodes.push(n);
+            }
+            nodes.push('<mo>/</mo>');
+            for (const n of denItem.nodes) {
+              nodes.push(n);
+            }
+            lastKind = 'group';
+            continue;
+          }
           const numNode = baseItem.wrappedParenInner
             ? asSingleMathmlNode(baseItem.wrappedParenInner)
             : asSingleMathmlNode(baseItem.expr);
           const denNode = denItem.wrappedParenInner
             ? asSingleMathmlNode(denItem.wrappedParenInner)
             : asSingleMathmlNode(denItem.expr);
-          let fracExpr: ParsedExpr = {
+          const fracExpr: ParsedExpr = {
             mml: `<mfrac>${numNode}${denNode}</mfrac>`,
             nodeCount: 1,
           };
-          // Handle script attached AFTER fraction if written `(a/b)^2` (rare directly, usually parens)
           pushNode(fracExpr.mml, 'group');
           continue;
         }
@@ -414,6 +433,9 @@ class LinearMathParser {
         this.pos = savePos;
       }
 
+      if (baseItem.hasLeadingSpace) {
+        nodes.push('<mspace width="0.25em"/>');
+      }
       for (const n of baseItem.nodes) {
         nodes.push(n);
       }
@@ -425,12 +447,14 @@ class LinearMathParser {
 
   private readAtomWithScripts(
     hadSpaceBefore: boolean,
-    prevKind: 'none' | 'num' | 'ident' | 'op' | 'group' | 'script',
+    prevKind: 'none' | 'num' | 'ident' | 'op' | 'group' | 'script' | 'unit-slash',
   ): {
     expr: ParsedExpr;
     nodes: string[];
     kind: 'num' | 'ident' | 'op' | 'group' | 'script';
     wrappedParenInner?: ParsedExpr;
+    isUnit?: boolean;
+    hasLeadingSpace?: boolean;
   } | null {
     const ch = this.peek();
     if (!ch) return null;
@@ -658,17 +682,43 @@ class LinearMathParser {
         return this.attachTrailingScripts({ mml, nodeCount: 1 }, [mml], 'ident');
       }
 
-      // Check measurement unit ONLY when preceded by space and previous token was a number or unit context (e.g. `45 cm^3`, `12 km/h`)
-      if (hadSpaceBefore && prevKind === 'num' && UNIT_WORDS.has(lowerRun)) {
+      // Check measurement unit:
+      //  A. Preceded by whitespace after a number (`45 cm^3`, `60 km/h`, `9.8 m/s^2`)
+      //  B. Denominator unit right after a unit slash (`km/h`, `g/cm^3`, `m/s^2`)
+      //  C. Multi-letter unit directly followed by `/` and another unit (`單位為 km/h`, `x km/h`)
+      let hasSlashToUnit = false;
+      if (lowerRun.length >= 2 && UNIT_WORDS.has(lowerRun)) {
+        let k = j;
+        while (k < this.chars.length && (this.chars[k] === ' ' || this.chars[k] === '\t')) k++;
+        if (k < this.chars.length && this.chars[k] === '/') {
+          k++;
+          while (k < this.chars.length && (this.chars[k] === ' ' || this.chars[k] === '\t')) k++;
+          let mEnd = k;
+          while (mEnd < this.chars.length && this.chars[mEnd]! >= 'a' && this.chars[mEnd]! <= 'z') {
+            mEnd++;
+          }
+          const rhsUnit = this.chars.slice(k, mEnd).join('');
+          if (UNIT_WORDS.has(rhsUnit)) {
+            hasSlashToUnit = true;
+          }
+        }
+      }
+
+      const isNumberThenUnit = hadSpaceBefore && prevKind === 'num' && UNIT_WORDS.has(lowerRun);
+      const isDenominatorUnit = prevKind === 'unit-slash' && UNIT_WORDS.has(lowerRun);
+      if (isNumberThenUnit || isDenominatorUnit || hasSlashToUnit) {
         this.pos = j;
         const unitMi = `<mi class="MathML-unit">${lowerRun}</mi>`;
         const scripted = this.attachTrailingScripts({ mml: unitMi, nodeCount: 1 }, [unitMi], 'ident');
-        // Insert `<mspace width="0.25em"/>` before unit node!
-        const spaceNode = '<mspace width="0.25em"/>';
+        const hasLeadingSpace = isNumberThenUnit
+          ? true
+          : hasSlashToUnit
+            ? hadSpaceBefore && prevKind !== 'none' && prevKind !== 'op'
+            : false;
         return {
           ...scripted,
-          expr: { mml: `${spaceNode}${scripted.expr.mml}`, nodeCount: scripted.expr.nodeCount + 1 },
-          nodes: [spaceNode, ...scripted.nodes],
+          isUnit: true,
+          hasLeadingSpace,
         };
       }
 

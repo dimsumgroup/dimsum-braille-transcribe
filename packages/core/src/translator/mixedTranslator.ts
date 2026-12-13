@@ -29,6 +29,7 @@ import { latexToMathml, needsTemml } from '../math/latex.js';
 import { linearMathToMathml } from '../math/linearMathToMathml.js';
 import { splitTextIntoMathRuns, type ClassifiedRun } from '../math/mathDetector.js';
 import type { MathTranslatorBackend } from '../math/mathcatEngine.js';
+import { normalizeSymbolPuaMath } from '../math/symbolFontMap.js';
 
 export interface EnglishTranslatorBackend {
   translate(text: string, mode: EnglishBrailleMode): string;
@@ -196,8 +197,11 @@ export class MixedBrailleTranslator {
   /** Forward translate a single paragraph of print text into aligned PhraseTokens. */
   translateParagraphForward(text: string, opts: TranslateOptions): PhraseToken[] {
     if (!text) return [];
-    const prepared = opts.fullWidthToHalfWidth ? toggleHalfFullWidthAlnum(text, false) : text;
     const canUseMath = Boolean(this.math?.isReady && opts.mode !== 'comp6' && opts.mode !== 'comp8');
+    let prepared = opts.fullWidthToHalfWidth ? toggleHalfFullWidthAlnum(text, false) : text;
+    if (canUseMath) {
+      prepared = normalizeSymbolPuaMath(prepared);
+    }
 
     // Pure English / Computer Braille mode (also routes math runs when MathCAT is ready)
     if (opts.mode !== 'C') {

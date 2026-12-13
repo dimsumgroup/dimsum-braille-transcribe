@@ -73,7 +73,7 @@ export function MathGuideContent({ mod, alt }: { mod: string; alt: string }) {
         <h3>一、日常模式 vs「數學試卷（算式優先）」模式（{alt}+5）</h3>
         <ul>
           <li>
-            <strong>為何設有這個開關</strong>：日常文件中的 <code>-</code>、<code>/</code>、<code>^</code>、<code>_</code> 常用作學年日期（<code>2025-2026</code>）、選項（<code>男/女</code>）或檔案名稱（<code>exam_01</code>）。預設關閉可避免誤譯；可按{' '}
+            <strong>為何設有這個開關</strong>：日常文件中的 <code>-</code>、<code>/</code>、<code>^</code>、<code>_</code> 常用作比數（<code>3/5</code>）、選項或檔案名稱（<code>exam_01</code>）。預設關閉可避免誤譯；可按{' '}
             <strong>{alt}+5</strong> 或工具列「數學試卷」按鈕開關，並會隨 <code>.bxb</code> 專案檔保存。
           </li>
           <li>
@@ -83,7 +83,7 @@ export function MathGuideContent({ mod, alt }: { mod: string; alt: string }) {
             <strong>開啟「數學試卷（{alt}+5）」後優先轉譯</strong>：純鍵盤算式中的減號 <code>-</code>／<code>–</code>、斜線分數 <code>7/12</code>、次方 <code>x^2</code>、<code>cm^3</code>、下標 <code>log_9</code>、<code>a_1</code>、運算比較 <code>+</code>／<code>=</code>／<code>{'<'}</code>／<code>{'>'}</code>、函數 <code>f(x)</code>／<code>sin x</code>、隱式乘法 <code>2x</code>、<code>3mn</code>，以及廣東話模式下的單字母未知數（如「求 m 的最小值」）。
           </li>
           <li>
-            <strong>永遠保持普通文字（開關開啟也受保護）</strong>：題號標籤（<code>1.</code>、<code>4. (a)</code>、<code>(b)</code>、<code>A.</code>）、網址與電郵、英文連字詞組（<code>e-mail</code>、<code>well-known</code>）及底線識別字（<code>file_name</code>）。
+            <strong>永遠保持普通文字（開關開啟也受保護）</strong>：題號標籤（<code>1.</code>、<code>4. (a)</code>、<code>(b)</code>、<code>A.</code>）、試卷標題與行政欄位——學年（<code>2025-2026</code>、<code>2026/2027</code>、<code>2026-27</code>、<code>25-26 中四級</code>）、日期時間（<code>2026-12-13</code>、<code>13/12/2026</code>、<code>8:30 - 10:00</code>）、公開試／校內試卷編號（<code>2022-DSE</code>、<code>HKDSE 2026-MATH-CP 1</code>、<code>2022-TSA-MATH-9MC1(Q)-5</code>）、級別頁數範圍（<code>P1 - P6</code>、<code>S.1 - S.3</code>、<code>第 1-3 頁</code>、<code>第 1 / 12 頁</code>、<code>p. 1 / 8</code>）、班別與選項列表（<code>6A 班</code>、<code>4A / 4B</code>、<code>A / B / C / D</code>、<code>T / F</code>）、電話號碼（<code>電話：2345-6789</code>），以及網址、電郵、英文連字詞與純字母底線識別字（<code>e-mail</code>、<code>well-known</code>、<code>file_name</code>）。
           </li>
         </ul>
         <div className="table-scroll" style={{ marginTop: 8 }}>
@@ -107,11 +107,13 @@ export function MathGuideContent({ mod, alt }: { mod: string; alt: string }) {
                   （ASCII：<code>#bjbe-#bjbf h]&apos;n4&apos;</code>）
                 </td>
                 <td className="math-guide-mono">
-                  ⠼⠃⠚⠃⠑⠐⠤⠼⠃⠚⠃⠋⠀⠓⠻⠄⠝⠲⠄
+                  ⠼⠃⠚⠃⠑⠤⠼⠃⠚⠃⠋⠀⠓⠻⠄⠝⠲⠄
                   <br />
-                  （ASCII：<code>#bjbe&quot;-#bjbf h]&apos;n4&apos;</code>）
+                  （ASCII：<code>#bjbe-#bjbf h]&apos;n4&apos;</code>）
                 </td>
-                <td>關閉時保留連字號 ⠤；開啟時譯為減號 ⠐⠤</td>
+                <td>
+                  <strong>開關兩者皆自動保護為學年</strong>，不會誤譯為減號 ⠐⠤
+                </td>
               </tr>
               <tr>
                 <td>
@@ -122,8 +124,28 @@ export function MathGuideContent({ mod, alt }: { mod: string; alt: string }) {
                   <br />
                   （ASCII：<code>s0@p)&apos;3 n&gt;&apos; _/ nj,</code>）
                 </td>
-                <td>—</td>
+                <td className="math-guide-mono">
+                  ⠎⠴⠈⠏⠾⠄⠒⠀⠝⠜⠄⠀⠸⠌⠀⠝⠚⠠
+                  <br />
+                  （ASCII：<code>s0@p)&apos;3 n&gt;&apos; _/ nj,</code>）
+                </td>
                 <td>日常文書保持中文字與斜線 ⠸⠌</td>
+              </tr>
+              <tr>
+                <td>
+                  <code>佔全班 3/5 的同學</code>
+                </td>
+                <td className="math-guide-mono">
+                  ⠉⠖⠭⠆⠄⠏⠘⠀⠼⠉⠸⠌⠼⠑⠀⠞⠗⠾⠦⠄⠓⠻⠄
+                  <br />
+                  （ASCII：<code>c6x2&apos;p^ #c_/#e tr)8&apos;h]&apos;</code>）
+                </td>
+                <td className="math-guide-mono">
+                  ⠉⠖⠭⠆⠄⠏⠘⠀⠼⠉⠌⠑⠀⠞⠗⠾⠦⠄⠓⠻⠄
+                  <br />
+                  （ASCII：<code>c6x2&apos;p^ #c/e tr)8&apos;h]&apos;</code>）
+                </td>
+                <td>關閉維持斜線 ⠸⠌；開啟譯為 UEB 數值分數 ⠼⠉⠌⠑</td>
               </tr>
               <tr>
                 <td>
@@ -162,13 +184,13 @@ export function MathGuideContent({ mod, alt }: { mod: string; alt: string }) {
         <h3>二、匯入 Microsoft Word（.docx）與 MathType 試卷</h3>
         <ul>
           <li>
-            <strong>支援解析 4 類 Word 數學內容</strong>：Word 內建方程式（OMML）、MathType／舊版 Equation 3.0 物件（離線讀取 OLE MTEF v3／v5）、Word 格式上下標（<code>x²</code>、<code>a₁</code>），以及 <code>Symbol</code> 字型／<code>MT Extra</code> 插入的希臘字母與符號。
+            <strong>支援解析 4 類 Word 數學內容</strong>：Word 內建方程式（OMML）、MathType／舊版 Equation 3.0 物件（離線讀取 OLE MTEF v3／v5）、Word 格式上下標（<code>x²</code>、<code>a₁</code>），以及 <code>Symbol</code> 字型／<code>MT Extra</code> 插入的希臘字母與符號（從 Word 或 PDF 直接複製貼上的 PUA 運算符號與希臘字母亦會自動標準化，同時保留一般項目符號）。
           </li>
           <li>
-            <strong>整份開啟（{mod}+O 或直接拖放）</strong>：自動保留段落、對齊與分頁，左欄以清晰線性寫法（如 <code>{'\\frac{...}{...}'}</code>、<code>√(...)</code>）呈現，背景同時保存完整 MathML 確保點字精度；偵測到公式時會自動開啟「數學試卷（{alt}+5）」並於存檔時另存為 <code>.bxb</code>，絕不覆蓋原 <code>.docx</code>。
+            <strong>整份開啟（{mod}+O 或直接拖放）</strong>：自動保留段落、對齊與分頁，左欄以清晰線性寫法（如 <code>{'\\frac{...}{...}'}</code>、<code>√(...)</code>）呈現，背景同時保存完整 MathML 確保點字精度；偵測到公式時會自動開啟「數學試卷（{alt}+5）」，若開啟的是<strong>不含數學公式的純文字 <code>.docx</code></strong> 則會自動將 {alt}+5 重設為關閉；若匯入時停留在 Comp6／Comp8 模式，通知列會提示按 <code>{alt}+4</code> 切回廣東話模式；存檔一律另存為 <code>.bxb</code>，絕不覆蓋原 <code>.docx</code>。
           </li>
           <li>
-            <strong>局部貼上</strong>：在 Word 選取含方程式的段落按複製，直接貼進文字編輯區即可自動抽取轉換。
+            <strong>局部貼上</strong>：在 Word 選取含方程式的段落按複製，直接貼進文字編輯區即可自動抽取轉換（並支援含短破折號 <code>–</code> 的算式／坐標如 <code>(–4, –1)</code> 及乘法中圓點 <code>a²·a³</code>）。
           </li>
           <li>
             <strong>圖片式算式與幾何圖形提醒</strong>：若試卷含有貼圖算式或幾何圖形，匯入通知會報讀「另含 N 幅圖片或圖形（需配合觸覺圖）」。純截圖無法直接識別成數學點字，建議改用公式物件、OCR 轉 LaTeX 或配合觸覺圖。
@@ -415,6 +437,17 @@ export function MathGuideContent({ mod, alt }: { mod: string; alt: string }) {
                 <td className="math-guide-mono">{"i,cish@m41)%a ,,abcd tr)%acrw%' #de cm;9#c="}</td>
               </tr>
               <tr>
+                <td>複合度量單位</td>
+                <td>
+                  <code>速率為 60 km/h，加速度為 9.8 m/s^2。</code>
+                </td>
+                <td>開</td>
+                <td className="math-guide-mono">
+                  ⠭⠟⠇⠭⠄⠺⠩⠄⠀⠼⠋⠚⠀⠅⠍⠸⠌⠓⠤⠅⠃⠭⠟⠞⠧⠂⠺⠩⠄⠀⠼⠊⠲⠓⠀⠍⠸⠌⠎⠰⠔⠼⠃⠿
+                </td>
+                <td className="math-guide-mono">{"xqlx'w%' #fj km_/h-kbxqtv1w%' #i4h m_/s;9#b="}</td>
+              </tr>
+              <tr>
                 <td>一元二次方程</td>
                 <td>
                   <code>{'求 $x^2 + 3x - 5 = 0$ 的解。'}</code>
@@ -517,7 +550,7 @@ export function MathGuideContent({ mod, alt }: { mod: string; alt: string }) {
             <strong>貼上純文字 2x + 3 = 7 沒有按數學規則轉譯？</strong>請按 <strong>{alt}+5</strong> 開啟「數學試卷（算式優先）」，或用 <code>{'$2x + 3 = 7$'}</code> 包住。
           </li>
           <li>
-            <strong>開啟 {alt}+5 後連年份 2025-2026 也變成了減號？</strong>建議只在數學試卷文件開啟 {alt}+5；如果是一般文章偶有幾條公式，改用 <code>{'$...$'}</code> 並關閉 {alt}+5 即可兩全其美。
+            <strong>開啟 {alt}+5 後，學年 2025-2026、時間 8:30 - 10:00、試卷編號 2022-DSE 或 6A 班會不會誤譯？</strong>不會。常見試卷行政標題、學年日期、時間、試卷編號、級別／頁數範圍、班別與多選列表即使開啟 {alt}+5 亦受保護；只有具歧義的短比數或識別字（如 <code>佔全班 3/5 的同學</code>、<code>exam_01</code>）會跟隨開關切換。
           </li>
           <li>
             <strong>寫了 {'$x = 3 厘米$'} 卻沒有轉成數學？</strong>算式定界符內夾雜中文字不會視為 LaTeX，請將中文字寫在外面（<code>{'$x = 3$ 厘米'}</code>）。

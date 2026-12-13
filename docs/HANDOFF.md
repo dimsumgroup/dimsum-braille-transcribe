@@ -195,7 +195,7 @@
 8. **UEB 數學點字與 `MathCAT` WASM 引擎**：
    - `scripts/mathcat-wasm/` 將 `mathcat v0.7.8` 編譯為單獨 `mathcat.wasm`，由 [`mathcat.mjs`](../packages/core/assets/mathcat/mathcat.mjs) 載入；為相容傳遞依賴 `zip` → `getrandom/wasm_js` 的編譯匯入表，[`mathcat.mjs`](../packages/core/assets/mathcat/mathcat.mjs) 保留無副作用的 `__wbindgen_placeholder__` 與 `__wbindgen_externref_xform__` 空殼定義。
    - **LaTeX 支援**：定界 LaTeX 屬明確算式，不受 `mathExamMode` 影響，`ClassifiedRun.latex` 帶 TeX 原文、`text` 保持逐字不變；簡單 `\frac`／`\sqrt`／`^`／`_` 繼續走經老師核對的線性解析器，不改動原有 15 個樣本輸出。`.tex` / `.md` 匯入見 [`codecs/tex.ts`](../packages/core/src/codecs/tex.ts)（只抽取文字，不展開 `\newcommand`）。
-   - **不另立獨立數學基底模式**：所有算式均於目前模式（廣東話／UEB／US）內自動識別轉譯，另設「數學試卷（算式優先）」文件切換（`Alt+5`，存入 `.bxb` `metadata.mathExamMode`），開啟後才將 `-`/`–`、`/`、`^`、`_` 視為數學算式，平時則保護日期（`2025-2026`）、比數（`3/5`）、檔案識別字等不被誤譯。
+   - **不另立獨立數學基底模式**：所有算式均於目前模式（廣東話／UEB／US）內自動識別轉譯，另設「數學試卷（算式優先）」文件切換（`Alt+5`，存入 `.bxb` `metadata.mathExamMode`；匯入純文字無公式 `.docx` 時會自動重設為關閉），開啟後才將 `-`/`–`、`/`、`^`、`_` 視為數學算式，平時則保護比數（`3/5`）、檔案識別字等不被誤譯。即使開啟 `Alt+5`，[`mathDetector.ts`](../packages/core/src/math/mathDetector.ts) 的 `isProtectedNonMathSpan` 仍會保護香港試卷行政標題（學年、日期、鐘點時間、公開試／校內試卷編號 `2022-DSE`／`2022-TSA-MATH-9MC1(Q)-5`、級別與頁數範圍、班別 `6A 班`／`4A / 4B`、多選列表 `A / B / C / D` 與電話）；[`linearMathToMathml.ts`](../packages/core/src/math/linearMathToMathml.ts) 將複合度量單位（`60 km/h`、`9.8 m/s^2`、`2.5 g/cm^3`）輸出為行內斜線 `⠸⠌`，短破折號 `–` 與數學原子間中圓點 `·` 分別正確轉為 `⠐⠤` 與 `⋅`；[`normalizeSymbolPuaMath`](../packages/core/src/math/symbolFontMap.ts) 1 比 1 標準化貼上的 Windows `Symbol` PUA 符號而保留 Wingdings 項目符號；於 `comp6`/`comp8` 匯入 `.docx`/`.tex`/`.md` 會保留電腦點字模式並顯示 `Alt+4` 切換提示。
 
 ---
 

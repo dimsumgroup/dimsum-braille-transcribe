@@ -295,7 +295,11 @@ export class BrailleEngineService {
 
     if (ext === 'docx') {
       const extracted = extractRichDocx(bytes);
-      const effectiveMathExamMode = extracted.mathCount > 0 ? true : mathExamMode;
+      const effectiveMathExamMode = extracted.mathCount > 0;
+      const isComputerMode = mode === 'comp6' || mode === 'comp8';
+      const hasCjkText = extracted.paragraphs.some((p) =>
+        /[\u3400-\u9fff\uf900-\ufaff]/.test(p.text),
+      );
       const paragraphs: Paragraph[] = extracted.paragraphs.map((item) => ({
         id: nextId('p'),
         align: item.align,
@@ -309,10 +313,27 @@ export class BrailleEngineService {
       const now = new Date().toISOString();
       const equationTotal = extracted.ommlCount + extracted.mathtypeCount;
       const detailParts: string[] = [`共 ${paragraphs.length} 段`];
-      if (equationTotal > 0) {
-        detailParts.push(`已轉譯 ${equationTotal} 條方程式（UEB 數學點字）並自動開啟數學試卷模式`);
-      } else if (extracted.mathCount > 0) {
-        detailParts.push('已偵測數學格式並自動開啟數學試卷模式');
+      if (!isComputerMode) {
+        if (equationTotal > 0) {
+          detailParts.push(`已轉譯 ${equationTotal} 條方程式（UEB 數學點字）並自動開啟數學試卷模式`);
+        } else if (extracted.mathCount > 0) {
+          detailParts.push('已偵測數學格式並自動開啟數學試卷模式');
+        } else if (mathExamMode) {
+          detailParts.push('未偵測到數學算式，已自動關閉數學試卷模式');
+        }
+      } else {
+        if (equationTotal > 0) {
+          detailParts.push(`偵測到 ${equationTotal} 條方程式並開啟數學試卷模式`);
+        } else if (extracted.mathCount > 0) {
+          detailParts.push('偵測到數學格式並開啟數學試卷模式');
+        } else if (mathExamMode) {
+          detailParts.push('已自動關閉數學試卷模式');
+        }
+        if (extracted.mathCount > 0 || hasCjkText) {
+          detailParts.push(
+            '提示：目前為電腦點字模式，如需轉譯中文與 UEB 數學點字，請按 Alt+4（macOS 為 Option+4）切換回廣東話模式',
+          );
+        }
       }
       if (extracted.diagramCount > 0) {
         detailParts.push(`另含 ${extracted.diagramCount} 幅圖片或圖形（需配合觸覺圖）`);
@@ -377,6 +398,10 @@ export class BrailleEngineService {
     if (ext === 'tex' || ext === 'md' || ext === 'markdown') {
       const kind = ext === 'tex' ? 'tex' : 'md';
       const imported = importLatexDocument(bytes, kind);
+      const isComputerMode = mode === 'comp6' || mode === 'comp8';
+      const hasCjkText = imported.paragraphs.some((line) =>
+        /[\u3400-\u9fff\uf900-\ufaff]/.test(line),
+      );
       const paragraphs: Paragraph[] = (imported.paragraphs.length > 0 ? imported.paragraphs : ['']).map(
         (line) => ({
           id: nextId('p'),
@@ -386,6 +411,16 @@ export class BrailleEngineService {
       );
       const now = new Date().toISOString();
       const label = kind === 'tex' ? 'LaTeX' : 'Markdown';
+      const mathSummary =
+        imported.mathCount > 0
+          ? isComputerMode
+            ? `；偵測到 ${imported.mathCount} 條 LaTeX 算式`
+            : `；已轉譯 ${imported.mathCount} 條 LaTeX 算式為 UEB 數學點字`
+          : '';
+      const modeHint =
+        isComputerMode && (imported.mathCount > 0 || hasCjkText)
+          ? '（提示：目前為電腦點字模式，如需轉譯中文與 UEB 數學點字，請按 Alt+4／Option+4 切換回廣東話模式）'
+          : '';
       return {
         doc: {
           schemaVersion: 1,
@@ -404,10 +439,7 @@ export class BrailleEngineService {
           paragraphs,
           customDict: [],
         },
-        notice:
-          `已匯入 ${label} 文件 ${filename}（共 ${paragraphs.length} 段` +
-          (imported.mathCount > 0 ? `；已轉譯 ${imported.mathCount} 條 LaTeX 算式為 UEB 數學點字` : '') +
-          '）；儲存時將另存為 .bxb 專案檔。',
+        notice: `已匯入 ${label} 文件 ${filename}（共 ${paragraphs.length} 段${mathSummary}）；儲存時將另存為 .bxb 專案檔。${modeHint}`,
       };
     }
 

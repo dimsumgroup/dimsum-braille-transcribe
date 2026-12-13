@@ -14,6 +14,7 @@ import {
   extractRichDocx,
   linearMathToMathml,
   mtefBytesToMath,
+  normalizeSymbolPuaMath,
   oleObjectToMath,
   ommlXmlToMath,
   splitTextIntoMathRuns,
@@ -360,13 +361,188 @@ describe('UEB Math Engine (MathCAT v0.7.8 WASM), OMML, MTEF & HK Exam Pipeline',
 
     const joinedBraille = examTokens.map((t) => t.braille).join('');
     expect(joinedBraille).toContain('⠼⠛⠌⠁⠃'); // 7/12 in UEB Math
+    expect(joinedBraille).toContain('⠐⠤⠼⠑'); // en-dash `x – 5` in UEB Math
     expect(joinedBraille).toContain('⠐⠤⠼⠉'); // -3 in UEB Math
     expect(joinedBraille).not.toMatch(/[^\u2800-\u28ff]/);
     // Punctuation following math suppresses double blank before comma/semicolon/period
     expect(joinedBraille).not.toContain('⠀⠀');
   });
 
-  it('extracts OMML, superscripts, Symbol <w:sym>, and diagrams from .docx while keeping extractParagraphsFromDocx shape', () => {
+  it('protects HK exam headers/years/dates/times/paper-codes/classes/options even when mathExamMode is ON', () => {
+    const protectedHeaders = [
+      '2026-2027 年度',
+      '2025/2026 學年',
+      '（2026–2027 年度）',
+      '2026-27 學年',
+      '2022-23/第二學期考試',
+      '25-26 中四級數學上學期考試',
+      '日期：2026-12-13',
+      '日期：13/12/2026',
+      '時間：8:30 - 10:00',
+      '時間：(8:30-10:00)',
+      '電話：2345-6789',
+      '2022-DSE',
+      'HKDSE 2026-MATH-CP 1',
+      '2022-TSA-MATH-9MC1(Q)-5',
+      'P1 - P6',
+      'S.1 - S.3 數學科',
+      'F.4-F.6',
+      'Q1-Q5',
+      'p. 1 / 8',
+      'pp. 1-3',
+      '第 1-3 頁',
+      '第 1 / 12 頁',
+      '題 1-5',
+      '某校 6A 班有 30 人',
+      '班別：4A / 4B',
+      '（A / B / C / D）',
+      '(A/B/C/D)',
+      'T / F',
+    ];
+    for (const line of protectedHeaders) {
+      const runs = splitTextIntoMathRuns(line, { mode: 'C', mathExamMode: true });
+      expect(runs.some((r) => r.kind === 'math'), `Expected non-math for ${line}`).toBe(false);
+      const tokens = translator.translateParagraphForward(line, {
+        mode: 'C',
+        englishSubMode: 'ueb-g2',
+        mathExamMode: true,
+      });
+      expect(tokens.map((t) => t.text).join('')).toBe(line);
+      const brl = tokens.map((t) => t.braille).join('');
+      expect(brl).not.toContain('⠐⠤');
+    }
+
+    // Counter-examples: genuine math MUST still translate as math when mathExamMode is ON
+    const genuineMath = [
+      '2026 - 2027 = -1',
+      '計算 2026 - 2027',
+      '概率相等於 7/12。',
+      '2A + 3B = 0',
+      'AB - CD',
+      '2A/3B',
+      'P2 - P1',
+      '求 3A 的值',
+    ];
+    for (const expr of genuineMath) {
+      const runs = splitTextIntoMathRuns(expr, { mode: 'C', mathExamMode: true });
+      expect(runs.some((r) => r.kind === 'math'), `Expected math for ${expr}`).toBe(true);
+    }
+  });
+
+  it('formats compound SI units with inline solidus and handles en-dash, middle dot, and pasted Symbol PUA cleanly', () => {
+    const unitCases: Array<[string, string]> = [
+      ['60 km/h', '⠼⠋⠚⠀⠅⠍⠸⠌⠓'],
+      ['9.8 m/s^2', '⠼⠊⠲⠓⠀⠍⠸⠌⠎⠰⠔⠼⠃'],
+      ['2.5 g/cm^3', '⠼⠃⠲⠑⠀⠛⠸⠌⠉⠍⠰⠔⠼⠉'],
+    ];
+    for (const [input, expected] of unitCases) {
+      const brl = translator
+        .translateParagraphForward(input, { mode: 'C', englishSubMode: 'ueb-g2', mathExamMode: true })
+        .map((t) => t.braille)
+        .join('');
+      expect(brl).toBe(expected);
+    }
+    const standaloneUnitBrl = translator
+      .translateParagraphForward('速度以 km/h 表示', {
+        mode: 'C',
+        englishSubMode: 'ueb-g2',
+        mathExamMode: true,
+      })
+      .map((t) => t.braille)
+      .join('');
+    expect(standaloneUnitBrl).toContain('⠅⠍⠸⠌⠓');
+
+    // En-dash equations & coordinates
+    const enDashCases = [
+      '2x^3 + ax^2 – 38x + b',
+      '(x – 3)(2x + 1)',
+      'C(3, –18)',
+      '(–4, –1)、(–9, 11) 及 (9, –1)',
+      '答案為 –3。',
+    ];
+    for (const expr of enDashCases) {
+      const toks = translator.translateParagraphForward(expr, {
+        mode: 'C',
+        englishSubMode: 'ueb-g2',
+        mathExamMode: true,
+      });
+      expect(toks.map((t) => t.text).join('')).toBe(expr);
+      const brl = toks.map((t) => t.braille).join('');
+      expect(brl).toContain('⠐⠤');
+      expect(brl).not.toContain('⠤⠤');
+    }
+
+    // Middle dot in math multiplication vs Chinese transliterated names
+    const midDotMath = translator
+      .translateParagraphForward('a²·a³ = a⁵', {
+        mode: 'C',
+        englishSubMode: 'ueb-g2',
+        mathExamMode: true,
+      })
+      .map((t) => t.braille)
+      .join('');
+    expect(midDotMath).toBe('⠁⠰⠔⠼⠃⠐⠲⠁⠔⠼⠉⠀⠐⠶⠀⠁⠰⠔⠼⠑');
+
+    const cjkNameBrl = translator
+      .translateParagraphForward('約翰·史密夫', {
+        mode: 'C',
+        englishSubMode: 'ueb-g2',
+        mathExamMode: true,
+      })
+      .map((t) => t.braille)
+      .join('');
+    expect(cjkNameBrl).toContain('⠰⠆');
+
+    // Pasted Windows Symbol PUA chars translate cleanly without leaks; Wingdings bullets stay non-math
+    const puaEq = 'x \uf02b 4 = 70\uf0b0';
+    const puaEqTokens = translator.translateParagraphForward(puaEq, {
+      mode: 'C',
+      englishSubMode: 'ueb-g2',
+      mathExamMode: false,
+    });
+    expect(puaEqTokens.map((t) => t.text).join('')).toBe(puaEq);
+    const puaEqBrl = puaEqTokens.map((t) => t.braille).join('');
+    expect(puaEqBrl).not.toMatch(/[\uf020-\uf0ff]/);
+    expect(puaEqBrl).toContain('⠐⠖');
+    expect(puaEqBrl).toContain('⠘⠚');
+
+    const puaPiBrl = translator
+      .translateParagraphForward('面積為 2\uf070r', {
+        mode: 'C',
+        englishSubMode: 'ueb-g2',
+        mathExamMode: false,
+      })
+      .map((t) => t.braille)
+      .join('');
+    expect(puaPiBrl).toContain('⠨⠏');
+
+    expect(normalizeSymbolPuaMath('\uf0b7 項目一')).toBe('\uf0b7 項目一');
+    expect(normalizeSymbolPuaMath('\uf071 選項一')).toBe('\uf071 選項一');
+    expect(normalizeSymbolPuaMath('sin \uf071')).toBe('sin θ');
+
+    const wingdingsBrl = translator
+      .translateParagraphForward('\uf071 選項一', {
+        mode: 'C',
+        englishSubMode: 'ueb-g2',
+        mathExamMode: true,
+      })
+      .map((t) => t.braille)
+      .join('');
+    expect(wingdingsBrl).not.toContain('⠨⠹');
+
+    expect(
+      splitTextIntoMathRuns('\uf0b7 項目一', { mode: 'C', mathExamMode: true }).some(
+        (r) => r.kind === 'math',
+      ),
+    ).toBe(false);
+    expect(
+      splitTextIntoMathRuns('\uf071 選項一', { mode: 'C', mathExamMode: true }).some(
+        (r) => r.kind === 'math',
+      ),
+    ).toBe(false);
+  });
+
+  it('extracts OMML, superscripts, Symbol <w:sym>, and diagrams from .docx while reporting mathCount=0 for plain .docx', () => {
     const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
             xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -400,6 +576,17 @@ describe('UEB Math Engine (MathCAT v0.7.8 WASM), OMML, MTEF & HK Exam Pipeline',
       { text: rich.paragraphs[0]!.text, align: 'left', pageBreakBefore: undefined },
       { text: '', align: 'left', pageBreakBefore: undefined },
     ]);
+
+    const plainDocXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>2026-2027 年度通告</w:t></w:r></w:p>
+  </w:body>
+</w:document>`;
+    const plainRich = extractRichDocx(zipSync({ 'word/document.xml': strToU8(plainDocXml) }));
+    expect(plainRich.mathCount).toBe(0);
+    expect(plainRich.ommlCount).toBe(0);
+    expect(plainRich.mathtypeCount).toBe(0);
   });
 
   it('round-trips mathExamMode and PhraseToken.mathml cleanly in .bxb', () => {

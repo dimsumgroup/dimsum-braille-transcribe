@@ -177,6 +177,17 @@ function isNonCjkAtomChar(ch: string): boolean {
   return false;
 }
 
+function isStrictNonCjkAtom(ch: string): boolean {
+  return (
+    Boolean(ch) &&
+    !isCjkChar(ch) &&
+    !(ch in CANTONESE_PUNCTUATION) &&
+    isNonCjkAtomChar(ch) &&
+    ch !== '\u2013' &&
+    ch !== '…'
+  );
+}
+
 function isUrlOrEmail(segment: string): boolean {
   return /^(https?:\/\/|www\.|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/i.test(
     segment.trim(),
@@ -277,7 +288,11 @@ function containsExamModeMath(text: string): boolean {
   // Addition or subtraction (`+`, `-`, `–`) in math expression (not pure hyphenated prose word)
   if (/[+]/.test(text)) return true;
   if (/[-–]/.test(text) && !PURE_HYPHENATED_ENGLISH_WORD_RE.test(text)) {
-    if (/^[-–]\d/.test(text) || /[0-9)\]}A-Za-z°]\s*[-–]\s*[0-9(\[{A-Za-z√\\]/.test(text) || /[-–][A-Za-z]/.test(text)) {
+    if (
+      /(?:^|[(,[\s=<>])[-–]\d/.test(text) ||
+      /[0-9)\]}A-Za-z°]\s*[-–]\s*[0-9(\[{A-Za-z√\\]/.test(text) ||
+      /[-–][A-Za-z]/.test(text)
+    ) {
       return true;
     }
   }
@@ -296,6 +311,205 @@ function containsExamModeMath(text: string): boolean {
   return false;
 }
 
+function unwrapSingleOuterBracketPair(text: string): string {
+  const s = text.trim();
+  if (s.length < 2) return s;
+  const open = s[0]!;
+  const close = s[s.length - 1]!;
+  if (!((open === '(' && close === ')') || (open === '[' && close === ']'))) {
+    return s;
+  }
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]!;
+    if (ch === open) depth++;
+    else if (ch === close) {
+      depth--;
+      if (depth === 0 && i < s.length - 1) {
+        return s;
+      }
+    }
+  }
+  return depth === 0 ? s.slice(1, -1).trim() : s;
+}
+
+/**
+ * High-priority whitelist protecting ordinary HK school / public exam header metadata
+ * (academic years, dates, clock times, paper codes, class names, option lists, page/grade ranges,
+ * phone numbers) from being misclassified as math even when `mathExamMode` is ON.
+ */
+function isProtectedNonMathSpan(
+  text: string,
+  prevCjkTail = '',
+  nextCjkHead = '',
+): boolean {
+  let core = text.trim();
+  if (!core) return false;
+  if (!/\bpp?\.$/i.test(core)) {
+    core = core.replace(/[.,;:!?]+$/, '').trim();
+  }
+  core = unwrapSingleOuterBracketPair(core);
+  if (!/\bpp?\.$/i.test(core)) {
+    core = core.replace(/[.,;:!?]+$/, '').trim();
+  }
+  if (!core) return false;
+
+  if (/[=<>+^\\]/.test(core)) return false;
+
+  // 1. Academic years (4-digit start): `2026-2027`, `2026–2027`, `2025/2026`, `2026-27`, `2022-23/`, `2026 - 2027`
+  const tightYear = /^((?:19|20)\d{2})[-–/]((?:19|20)\d{2}|\d{2})\/?$/.exec(core);
+  if (tightYear) {
+    const startY = Number(tightYear[1]);
+    let endY =
+      tightYear[2]!.length === 2
+        ? Math.floor(startY / 100) * 100 + Number(tightYear[2])
+        : Number(tightYear[2]);
+    if (tightYear[2]!.length === 2 && endY < startY) {
+      endY += 100;
+    }
+    if (endY > startY && endY - startY <= 10) {
+      return true;
+    }
+  }
+  const spacedYear = /^((?:19|20)\d{2})\s+[-–/]\s+((?:19|20)\d{2})$/.exec(core);
+  if (spacedYear) {
+    const startY = Number(spacedYear[1]);
+    const endY = Number(spacedYear[2]);
+    if (endY > startY && endY - startY <= 5 && !/[算求簡解值等於為]$/.test(prevCjkTail)) {
+      return true;
+    }
+  }
+
+  // 2. 2-digit school academic years in CJK header/title context (`25-26 中四級`, `24/25 學年`)
+  const shortYear = /^(\d{2})[-–/](\d{2})\/?$/.exec(core);
+  if (shortYear) {
+    const diff = (Number(shortYear[2]) - Number(shortYear[1]) + 100) % 100;
+    if (
+      diff >= 1 &&
+      diff <= 2 &&
+      (/^[年學中小上下期考測卷]/.test(nextCjkHead) || /[年學度]$/.test(prevCjkTail))
+    ) {
+      return true;
+    }
+  }
+
+  // 3. Calendar dates (`2026-12-13`, `2026/12/13`, `13/12/2026`, `08-05-2026`, plus `日期：13/12`)
+  const ymdDate = /^((?:19|20)\d{2})([-/])(\d{1,2})\2(\d{1,2})$/.exec(core);
+  if (ymdDate) {
+    const month = Number(ymdDate[3]);
+    const day = Number(ymdDate[4]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return true;
+    }
+  }
+  const dmyDate = /^(\d{1,2})([-/])(\d{1,2})\2((?:19|20)\d{2})$/.exec(core);
+  if (dmyDate) {
+    const a = Number(dmyDate[1]);
+    const b = Number(dmyDate[3]);
+    if (a >= 1 && a <= 31 && b >= 1 && b <= 31 && (a <= 12 || b <= 12)) {
+      return true;
+    }
+  }
+  const shortDate = /^(\d{1,2})\/(\d{1,2})$/.exec(core);
+  if (shortDate && /日期[:：︰]?$/.test(prevCjkTail)) {
+    const a = Number(shortDate[1]);
+    const b = Number(shortDate[2]);
+    if (a >= 1 && a <= 31 && b >= 1 && b <= 31 && (a <= 12 || b <= 12)) {
+      return true;
+    }
+  }
+
+  // 4. Clock times & exam time ranges (`8:30 - 10:00`, `08:30–10:00`, `8:30 a.m. - 10:30 a.m.`)
+  if (
+    /^(?:[01]?\d|2[0-3]):[0-5]\d(?:\s*(?:a\.?m\.?|p\.?m\.?))?(?:\s*[-–~]\s*(?:[01]?\d|2[0-3]):[0-5]\d(?:\s*(?:a\.?m\.?|p\.?m\.?))?)?$/i.test(
+      core,
+    )
+  ) {
+    return true;
+  }
+
+  // 5. HK public & school exam paper codes (`2022-DSE`, `HKDSE 2026-MATH-CP 1`, `2022-TSA-MATH-9MC1(Q)-5`, `S4-MATH`)
+  if (
+    /(?:^|\s)(?:19|20)\d{2}-[A-Z]{2,}/.test(core) ||
+    /^[PSFQ]\.?\d{1,2}-[A-Z]{2,}/i.test(core) ||
+    /\b[A-Z]{3,}-(?:\d|[A-Z]{2,})/.test(core)
+  ) {
+    return true;
+  }
+
+  // 6. Grade / Form / Question ranges, page prefixes & CJK-quantified ranges
+  const rangeCode = /^([PSFQ])\.?(\d{1,2})\s*[-–]\s*([PSFQ])\.?(\d{1,2})$/i.exec(core);
+  if (
+    rangeCode &&
+    rangeCode[1]!.toUpperCase() === rangeCode[3]!.toUpperCase() &&
+    Number(rangeCode[4]) > Number(rangeCode[2])
+  ) {
+    return true;
+  }
+  if (/^(?:pp?\.|Pages?)\s*\d+(?:\s*[-–/]\s*\d+)?$/i.test(core)) {
+    return true;
+  }
+  const cjkRange = /^(\d{1,4})\s*([-–/])\s*(\d{1,4})$/.exec(core);
+  if (cjkRange) {
+    const a = Number(cjkRange[1]);
+    const b = Number(cjkRange[3]);
+    const sep = cjkRange[2]!;
+    if (sep === '/') {
+      if (
+        a <= b &&
+        ((prevCjkTail.endsWith('第') && /^[頁張版]/.test(nextCjkHead)) ||
+          /頁數?[:：︰]?$/.test(prevCjkTail))
+      ) {
+        return true;
+      }
+    } else if (
+      b > a &&
+      ((prevCjkTail.endsWith('第') && /^[頁題段行章節條部組課]/.test(nextCjkHead)) ||
+        /(?:頁數?|題號?|題目)[:：︰]?$/.test(prevCjkTail))
+    ) {
+      return true;
+    }
+  }
+
+  // 7. HK class names (`6A 班`, `班別：4A`, `4A / 4B`) & MCQ / option slash lists (`A / B / C / D`, `T / F`)
+  if (/^[1-6][A-H]$/.test(core)) {
+    if (
+      /^[班組室號]/.test(nextCjkHead) ||
+      /(?:班[別級]?|中[一二三四五六]|小[一二三四五六])[:：︰]?$/.test(prevCjkTail)
+    ) {
+      return true;
+    }
+  }
+  if (/^[1-6][A-H](?:\s*\/\s*[1-6][A-H])+$/.test(core)) {
+    const tokens = core.split(/\s*\/\s*/);
+    const sameGrade = tokens.every((tok) => tok[0] === tokens[0]![0]);
+    if (
+      tokens.length >= 3 ||
+      sameGrade ||
+      /^[班組室號]/.test(nextCjkHead) ||
+      /班[別級]?[:：︰]?$/.test(prevCjkTail)
+    ) {
+      return true;
+    }
+  }
+  if (
+    /^[A-F](?:\s*\/\s*[A-F]){2,}$/.test(core) ||
+    /^(?:T\s*\/\s*F|Y\s*\/\s*N|Yes\s*\/\s*No|True\s*\/\s*False|M\s*\/\s*F)$/i.test(core)
+  ) {
+    return true;
+  }
+
+  // 8. HK phone / fax numbers (`電話：2345-6789`, `Tel: 2345-6789`)
+  if (
+    /^(?:(?:Tel|Fax)\.?:?\s*)?\d{4}[-–]\d{4}$/i.test(core) &&
+    (/^(?:Tel|Fax)/i.test(core) || /(?:電話|傳真|聯絡)[:：︰]?$/.test(prevCjkTail))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * Split a non-CJK segment (which may look like `(a) m^2 + 3mn - 28n^2` or `3. ` or `L_1 : x + hy - 11 = 0`)
  * into sub-runs (`english` vs `math`), preserving EVERY character verbatim (including spaces).
@@ -304,6 +518,8 @@ function classifyNonCjkSpan(
   span: string,
   mode: BrailleMode,
   mathExamMode: boolean,
+  prevCjkTail = '',
+  nextCjkHead = '',
 ): ClassifiedRun[] {
   if (!span) return [];
 
@@ -332,8 +548,14 @@ function classifyNonCjkSpan(
     return runs;
   }
 
-  // 3. Check if remaining span has Rule-A unambiguous math OR Rule-B exam math
+  // 3. Protect ordinary exam-header / administrative tokens even when `mathExamMode` is ON
   const hasExplicit = containsUnambiguousMath(rest);
+  if (!hasExplicit && isProtectedNonMathSpan(rest, prevCjkTail, nextCjkHead)) {
+    runs.push({ kind: 'english', text: rest });
+    return runs;
+  }
+
+  // 4. Check if remaining span has Rule-A unambiguous math OR Rule-B exam math
   const hasExam = mathExamMode && containsExamModeMath(rest);
 
   if (!hasExplicit && !hasExam) {
@@ -523,6 +745,28 @@ function splitPlainTextIntoMathRuns(
         const next = idx + 1 < n ? chars[idx + 1]! : '';
         return isNonCjkAtomChar(prev) && !isCjkChar(prev) && isNonCjkAtomChar(next) && !isCjkChar(next);
       }
+      // Keep en-dash `–` inside math expressions, coords, negative numbers, and year/time ranges
+      if (ch === '\u2013') {
+        let p = idx - 1;
+        while (p >= 0 && (chars[p] === ' ' || chars[p] === '\t')) p--;
+        let q = idx + 1;
+        while (q < n && (chars[q] === ' ' || chars[q] === '\t')) q++;
+        const prevNonWs = p >= 0 ? chars[p]! : '';
+        const nextNonWs = q < n ? chars[q]! : '';
+        if (isStrictNonCjkAtom(prevNonWs) && isStrictNonCjkAtom(nextNonWs)) {
+          return true;
+        }
+        if (opts.mathExamMode && idx + 1 < n && /[0-9]/.test(chars[idx + 1]!)) {
+          return true;
+        }
+        return false;
+      }
+      // Keep middle dot `·` inside math multiplication (`a²·a³`), never in Chinese names (`約翰·史密夫`)
+      if (ch === '\u00B7') {
+        const prev = idx > 0 ? chars[idx - 1]! : '';
+        const next = idx + 1 < n ? chars[idx + 1]! : '';
+        return isStrictNonCjkAtom(prev) && isStrictNonCjkAtom(next);
+      }
       return false;
     }
     return isNonCjkAtomChar(ch);
@@ -571,14 +815,29 @@ function splitPlainTextIntoMathRuns(
     }
   };
 
-  for (const span of rawSpans) {
+  for (let idx = 0; idx < rawSpans.length; idx++) {
+    const span = rawSpans[idx]!;
     if (span.isCjk) {
       pushRun({
         kind: opts.mode === 'C' ? 'cantonese' : 'english',
         text: span.text,
       });
     } else {
-      const sub = classifyNonCjkSpan(span.text, opts.mode, opts.mathExamMode);
+      const prevCjkTail =
+        idx > 0 && rawSpans[idx - 1]!.isCjk
+          ? rawSpans[idx - 1]!.text.trimEnd().slice(-4)
+          : '';
+      const nextCjkHead =
+        idx + 1 < rawSpans.length && rawSpans[idx + 1]!.isCjk
+          ? rawSpans[idx + 1]!.text.trimStart().slice(0, 4)
+          : '';
+      const sub = classifyNonCjkSpan(
+        span.text,
+        opts.mode,
+        opts.mathExamMode,
+        prevCjkTail,
+        nextCjkHead,
+      );
       for (const s of sub) {
         if (s.kind === 'cantonese' && opts.mode !== 'C') {
           pushRun({ kind: 'english', text: s.text });

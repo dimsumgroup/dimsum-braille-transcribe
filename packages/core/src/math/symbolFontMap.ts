@@ -206,6 +206,105 @@ export function decodeSymbolFontString(text: string): string {
   return out;
 }
 
+const SYMBOL_PUA_MATH_MAP: Record<number, string> = {
+  0xf02b: '+',
+  0xf02d: '−',
+  0xf03c: '<',
+  0xf03d: '=',
+  0xf03e: '>',
+  0xf040: '≅',
+  0xf044: 'Δ',
+  0xf046: 'Φ',
+  0xf047: 'Γ',
+  0xf051: 'Θ',
+  0xf053: 'Σ',
+  0xf057: 'Ω',
+  0xf05c: '∴',
+  0xf05e: '⊥',
+  0xf061: 'α',
+  0xf062: 'β',
+  0xf064: 'δ',
+  0xf065: 'ε',
+  0xf066: 'φ',
+  0xf067: 'γ',
+  0xf06a: 'ϕ',
+  0xf06c: 'λ',
+  0xf06d: 'μ',
+  0xf070: 'π',
+  0xf071: 'θ',
+  0xf072: 'ρ',
+  0xf073: 'σ',
+  0xf074: 'τ',
+  0xf077: 'ω',
+  0xf07e: '∼',
+  0xf0a2: '′',
+  0xf0a3: '≤',
+  0xf0a5: '∞',
+  0xf0ab: '↔',
+  0xf0ac: '←',
+  0xf0ae: '→',
+  0xf0b0: '°',
+  0xf0b1: '±',
+  0xf0b2: '″',
+  0xf0b3: '≥',
+  0xf0b4: '×',
+  0xf0b5: '∝',
+  0xf0b6: '∂',
+  0xf0b8: '÷',
+  0xf0b9: '≠',
+  0xf0ba: '≡',
+  0xf0bb: '≈',
+  0xf0c6: '∅',
+  0xf0c7: '∩',
+  0xf0c8: '∪',
+  0xf0c9: '⊃',
+  0xf0ca: '⊇',
+  0xf0cb: '⊄',
+  0xf0cc: '⊂',
+  0xf0cd: '⊆',
+  0xf0ce: '∈',
+  0xf0cf: '∉',
+  0xf0d0: '∠',
+  0xf0d1: '∇',
+  0xf0d5: '∏',
+  0xf0d6: '√',
+  0xf0d7: '⋅',
+  0xf0d9: '∧',
+  0xf0da: '∨',
+  0xf0db: '⇔',
+  0xf0dc: '⇐',
+  0xf0de: '⇒',
+  0xf0e5: '∑',
+  0xf0f2: '∫',
+};
+
+/**
+ * Normalize unambiguous Windows `Symbol` PUA (`U+F020..U+F0FF`) math and Greek glyphs
+ * when pasted directly from Word or PDF, preserving exact 1-to-1 UTF-16 string length.
+ * Wingdings/Symbol bullet glyphs (`0xF0B7`, `0xF0A7`, `0xF0FC`, etc.) are intentionally excluded.
+ */
+export function normalizeSymbolPuaMath(input: string): string {
+  if (!/[\uf020-\uf0ff]/.test(input)) return input;
+  let out = '';
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    const cp = input.charCodeAt(i);
+    if (
+      cp === 0xf071 &&
+      !/\S/.test(input.slice(0, i)) &&
+      i + 1 < input.length &&
+      /\s/.test(input[i + 1]!)
+    ) {
+      // Preserve leading Wingdings checkbox bullet (`\uf071 選項`)
+      out += ch;
+      continue;
+    }
+    const mapped = SYMBOL_PUA_MATH_MAP[cp];
+    out += mapped !== undefined ? mapped : ch;
+  }
+  return out;
+}
+
 /** Decode `<w:sym w:font="..." w:char="..."/>` character attributes in Word XML. */
 export function decodeWordSymElement(font: string | undefined, charHex: string | undefined): string {
   if (!charHex) return '';

@@ -63,8 +63,8 @@
 - `src/codecs/`
   - [`bxb.ts`](../packages/core/src/codecs/bxb.ts)：點心點譯專屬專案檔（`.bxb`）讀寫編解碼器。
   - [`brt.ts`](../packages/core/src/codecs/brt.ts)：相容讀取 `.brt` 檔案（僅供匯入，儲存時一律轉存 `.bxb`）。
-  - [`brf.ts`](../packages/core/src/codecs/brf.ts)：格式化點字（`.brf`）與 Unicode 點字（`.brl`）編解碼器。
-  - [`docx.ts`](../packages/core/src/codecs/docx.ts)、[`rtf.ts`](../packages/core/src/codecs/rtf.ts)、[`tex.ts`](../packages/core/src/codecs/tex.ts)、[`txt.ts`](../packages/core/src/codecs/txt.ts)：匯入 `.docx`（`extractRichDocx` 支援 Word OMML、MathType MTEF OLE、`<w:vertAlign>` 上下標、`Symbol` 字型及圖片計數）、`.rtf`、`.tex`／`.md` 與多種編碼純文字 `.txt`，以及匯出純文字。使用者數學操作教學與實例總表見 [`docs/MATH_GUIDE.md`](./MATH_GUIDE.md)。
+  - [`brf.ts`](../packages/core/src/codecs/brf.ts)：點字編解碼器（`exportBrailleDocument` 支援 `.brf` 已排版／`.brl` 未排版 × ASCII 大寫／ASCII 小寫／Unicode 點字；讀取相容 ASCII 與 Unicode）。
+  - [`docx.ts`](../packages/core/src/codecs/docx.ts)、[`rtf.ts`](../packages/core/src/codecs/rtf.ts)、[`tex.ts`](../packages/core/src/codecs/tex.ts)、[`txt.ts`](../packages/core/src/codecs/txt.ts)：匯入 `.docx`（`extractRichDocx` 支援 Word OMML、MathType MTEF OLE、`<w:vertAlign>` 上下標、`Symbol` 字型及圖片計數）、`.rtf`、`.tex`／`.md` 與多種編碼純文字 `.txt`，以及匯出印刷字純文字。使用者數學操作教學與實例總表見 [`docs/MATH_GUIDE.md`](./MATH_GUIDE.md)。
 - `src/updates/`
   - [`manifest.ts`](../packages/core/src/updates/manifest.ts)：比對遠端 `tables-manifest.json` 版本號與 WebCrypto SHA-256 校驗碼驗證（含選用 `"math"` 引擎欄位）。
 - `assets/` 與 `tests/`
@@ -76,7 +76,7 @@
 ### 2.3 `apps/web/`（`@dimsum/web` — 網頁 PWA 與桌面共用的 React 前端）
 - [`src/App.tsx`](../apps/web/src/App.tsx)：核心工作台狀態機、雙視窗編輯同步、CJK IME 組字保護（`isTextComposingRef`／`localTextDraft`）、點字區輸入過濾、Word `<m:oMath>` HTML 剪貼簿貼上與全域快捷鍵（含 `Alt+5` `mathExamMode` 與 `Ctrl/Cmd+Shift+M`）、開檔／存檔與未儲存確認、桌面更新視窗與 PWA 自動靜默重載控制。
 - [`src/components/MenuBar.tsx`](../apps/web/src/components/MenuBar.tsx)：網頁版無障礙下拉選單列（桌面版則使用系統原生選單列）。
-- [`src/components/Dialogs.tsx`](../apps/web/src/components/Dialogs.tsx)：所有無障礙彈出視窗（手動翻譯、自訂詞庫、插入數學符號與公式 `MathSymbolModal`（附一鍵開啟指南按鈕）、尋找／取代、跳至頁行欄、版面設定、列印預覽、字表與程式更新中心、啟動更新通知、未儲存變更提醒、使用者說明 `HelpModal`（含「完整使用者說明文件／數學與 LaTeX 指南／快捷鍵一覽表」三分頁）、關於與版權）。
+- [`src/components/Dialogs.tsx`](../apps/web/src/components/Dialogs.tsx)：所有無障礙彈出視窗（手動翻譯、自訂詞庫、插入數學符號與公式 `MathSymbolModal`（附一鍵開啟指南按鈕）、尋找／取代、跳至頁行欄、版面設定、匯出點字檔 `ExportBrailleModal`、列印預覽、字表與程式更新中心、啟動更新通知、未儲存變更提醒、使用者說明 `HelpModal`（含「完整使用者說明文件／數學與 LaTeX 指南／快捷鍵一覽表」三分頁）、關於與版權）。
 - [`src/components/MathGuideContent.tsx`](../apps/web/src/components/MathGuideContent.tsx)：程式內建離線「數學與 LaTeX 指南」分頁內容（與 [`docs/MATH_GUIDE.md`](./MATH_GUIDE.md) 保持雙向同步，所有 Unicode／ASCII 點字範例須經實機 `@dimsum/core` 引擎驗證）。
 - [`src/hooks/usePerkinsInput.ts`](../apps/web/src/hooks/usePerkinsInput.ts)：Perkins 六鍵並擊輸入法（`F D S J K L + Space`）狀態機與測試。
 - [`src/services/engineService.ts`](../apps/web/src/services/engineService.ts)：管理字典、`liblouis` 與 `MathCatEngine` 初始化、各格式檔案匯入（`.docx` 自動偵測公式並開啟 `mathExamMode`，同時同步 `.bxb` 標題），以及線上套用／還原字表更新。

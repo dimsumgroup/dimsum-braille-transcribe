@@ -61,9 +61,8 @@ pub fn build_native_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R
             Some("CmdOrCtrl+Shift+S"),
         )?)
         .separator()
-        .item(&m(app, "file:export-brf", "匯出格式化點字 (.brf)…", None)?)
-        .item(&m(app, "file:export-unicode", "匯出 Unicode 點字 (.brl)…", None)?)
-        .item(&m(app, "file:export-txt", "匯出純文字 (.txt)…", None)?)
+        .item(&m(app, "file:export-braille", "匯出點字檔…", None)?)
+        .item(&m(app, "file:export-txt", "匯出印刷字檔 (.txt)…", None)?)
         .separator()
         .item(&m(
             app,

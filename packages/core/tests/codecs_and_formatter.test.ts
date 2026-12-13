@@ -9,6 +9,7 @@ import {
   decodeTextBytes,
   documentToPrintText,
   encodeBxb,
+  exportBrailleDocument,
   exportBrf,
   extractParagraphsFromDocx,
   extractParagraphsFromRtf,
@@ -205,5 +206,87 @@ describe('File Codecs (.bxb, .brt, .brf, .txt, .docx, .rtf), Zero-Split Formatte
       cleaned: ' ⠞⠖⠁⠎⠸\nT6AS_ ',
       removedCount: 6,
     });
+  });
+
+  it('exports .brf (user-layout paginated) and .brl (unformatted) across ASCII upper, ASCII lower, and Unicode', () => {
+    const doc = createEmptyDocument('統一匯出測試');
+    doc.layout.width = 18;
+    doc.layout.height = 10;
+    doc.layout.defaultIndent = 0;
+    doc.layout.showPageNumbers = true;
+    doc.layout.headerRight = '$page';
+
+    const p1Phrases = translateCantoneseSegment('香港點心'.repeat(3), dict);
+    const p2Phrases = translateCantoneseSegment('安於室', dict);
+    doc.paragraphs = [
+      { id: 'p1', align: 'left', firstLineIndent: 0, phrases: p1Phrases },
+      { id: 'p2', align: 'left', firstLineIndent: 0, pageBreakBefore: true, phrases: p2Phrases },
+    ];
+
+    const p1Unicode = p1Phrases.map((ph) => ph.braille).join('');
+    const p2Unicode = p2Phrases.map((ph) => ph.braille).join('');
+    const p1AsciiUpper = unicodeBrailleToAscii(p1Unicode, true);
+    const p1AsciiLower = unicodeBrailleToAscii(p1Unicode, false);
+
+    // 1. Formatted .brf (ASCII upper / ASCII lower / Unicode): wraps <= 18 cells, keeps page numbers & \x0c
+    const brfUpperStr = new TextDecoder().decode(
+      exportBrailleDocument(doc, { format: 'brf', encoding: 'ascii-upper' }),
+    );
+    expect(brfUpperStr).toContain('\x0c');
+    expect(brfUpperStr).not.toMatch(/[a-z]/);
+    expect(brfUpperStr).toContain('#A'); // page 1 header number
+    expect(brfUpperStr.replace(/\x0c/g, '').split(/\r?\n/).every((l) => l.length <= 18)).toBe(true);
+
+    const brfLowerStr = new TextDecoder().decode(
+      exportBrailleDocument(doc, { format: 'brf', encoding: 'ascii-lower' }),
+    );
+    expect(brfLowerStr).toContain('\x0c');
+    expect(brfLowerStr).not.toMatch(/[A-Z]/);
+    expect(brfLowerStr).toContain('#a');
+
+    const brfUnicodeStr = new TextDecoder().decode(
+      exportBrailleDocument(doc, { format: 'brf', encoding: 'unicode' }),
+    );
+    expect(brfUnicodeStr).toContain('\x0c');
+    expect(brfUnicodeStr).not.toMatch(/[A-Za-z]/);
+    expect(brfUnicodeStr).toContain('⠼⠁');
+
+    // 2. Unformatted .brl (ASCII upper / ASCII lower / Unicode): preserves single-line paragraphs, no page numbers, no \x0c
+    const brlUpperBytes = exportBrailleDocument(doc, { format: 'brl', encoding: 'ascii-upper' });
+    const brlUpperStr = new TextDecoder().decode(brlUpperBytes);
+    expect(brlUpperStr).not.toContain('\x0c');
+    expect(brlUpperStr.split('\r\n')[0]).toBe(p1AsciiUpper);
+    expect(brlUpperStr).not.toMatch(/[a-z]/);
+
+    const brlLowerBytes = exportBrailleDocument(doc, { format: 'brl', encoding: 'ascii-lower' });
+    const brlLowerStr = new TextDecoder().decode(brlLowerBytes);
+    expect(brlLowerStr).not.toContain('\x0c');
+    expect(brlLowerStr.split('\r\n')[0]).toBe(p1AsciiLower);
+    expect(brlLowerStr).not.toMatch(/[A-Z]/);
+
+    const brlUnicodeBytes = exportBrailleDocument(doc, { format: 'brl', encoding: 'unicode' });
+    const brlUnicodeStr = new TextDecoder().decode(brlUnicodeBytes);
+    expect(brlUnicodeStr).not.toContain('\x0c');
+    expect(brlUnicodeStr).toBe(`${p1Unicode}\n${p2Unicode}`);
+
+    // 3. All 6 variants round-trip cleanly back through importBrf
+    for (const [fmt, enc] of [
+      ['brf', 'ascii-upper'],
+      ['brf', 'ascii-lower'],
+      ['brf', 'unicode'],
+      ['brl', 'ascii-upper'],
+      ['brl', 'ascii-lower'],
+      ['brl', 'unicode'],
+    ] as const) {
+      const bytes = exportBrailleDocument(doc, { format: fmt, encoding: enc });
+      const reimported = importBrf(bytes, `test.${fmt}`, 'C');
+      const rejoined = reimported.paragraphs
+        .map((p) => p.phrases.map((ph) => ph.braille).join(''))
+        .join('');
+      expect(rejoined).toContain(p2Unicode);
+      if (fmt === 'brl') {
+        expect(reimported.paragraphs[0]!.phrases.map((ph) => ph.braille).join('')).toBe(p1Unicode);
+      }
+    }
   });
 });

@@ -15,14 +15,16 @@ import {
   documentToBrailleText,
   documentToPrintText,
   encodeBxb,
+  exportBrailleDocument,
   exportBrf,
   exportPlainText,
-  exportUnicodeBrailleText,
   filterValidBrailleInput,
   formatDocument,
   nextId,
   ommlXmlToMath,
   unicodeBrailleToAscii,
+  type BrailleExportEncoding,
+  type BrailleExportFormat,
   type BrailleMode,
   type BxbDocument,
   type CustomDictEntry,
@@ -35,6 +37,7 @@ import {
 import {
   AboutModal,
   CustomDictModal,
+  ExportBrailleModal,
   FindReplaceModal,
   GoToModal,
   HelpModal,
@@ -80,6 +83,29 @@ import {
 } from './services/platform';
 import { checkForTableUpdates, type InstalledTableVersions } from './services/tableStore';
 
+const BRAILLE_EXPORT_PREFS_KEY = 'dimsum_braille_export_prefs_v1';
+
+function loadBrailleExportPrefs(): {
+  format: BrailleExportFormat;
+  encoding: BrailleExportEncoding;
+} {
+  try {
+    const raw = localStorage.getItem(BRAILLE_EXPORT_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { format?: string; encoding?: string };
+      const format: BrailleExportFormat = parsed.format === 'brl' ? 'brl' : 'brf';
+      const encoding: BrailleExportEncoding =
+        parsed.encoding === 'ascii-lower' || parsed.encoding === 'unicode'
+          ? parsed.encoding
+          : 'ascii-upper';
+      return { format, encoding };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { format: 'brf', encoding: 'ascii-upper' };
+}
+
 type ActivePane = 'text' | 'braille';
 type ThemeMode = 'light' | 'dark' | 'high-contrast';
 type ActiveDialog =
@@ -91,6 +117,7 @@ type ActiveDialog =
   | 'replace'
   | 'goto'
   | 'layout'
+  | 'exportBraille'
   | 'print'
   | 'updates'
   | 'startupUpdate'
@@ -225,6 +252,7 @@ export function App() {
   const [startupTableCheck, setStartupTableCheck] = useState<TableUpdateCheckResult | null>(null);
   const [startupAppUpdate, setStartupAppUpdate] = useState<DesktopAppUpdateInfo | null>(null);
   const [pendingUpdateSignature, setPendingUpdateSignature] = useState('');
+  const [brailleExportPrefs, setBrailleExportPrefs] = useState(loadBrailleExportPrefs);
 
   // ARIA live announcer state
   const [liveMessage, setLiveMessage] = useState('');
@@ -1200,35 +1228,50 @@ export function App() {
     }
   }, [doc, desktop, activePane, announce]);
 
-  const handleExportUnicodeBrailleTxt = useCallback(async () => {
-    if (desktop && isFileDialogOpenRef.current) return;
-    if (desktop) isFileDialogOpenRef.current = true;
-    try {
-      const bytes = exportUnicodeBrailleText(doc, false);
-      const baseTitle = stripDocumentExtension(doc.metadata.title || '未命名文件');
-      const res = await saveBytesFile(
-        bytes,
-        `${baseTitle}.brl`,
-        'text/plain;charset=utf-8',
-        'Unicode 點字 (.brl)',
-        ['brl'],
-      );
-      if (res.saved) {
-        const savedName = res.path ? extractFileName(res.path) : `${baseTitle}.brl`;
-        announce(`已匯出 Unicode 點字 ${savedName}`);
+  const handleExportBraille = useCallback(
+    async (opts: { format: BrailleExportFormat; encoding: BrailleExportEncoding }) => {
+      setBrailleExportPrefs(opts);
+      try {
+        localStorage.setItem(BRAILLE_EXPORT_PREFS_KEY, JSON.stringify(opts));
+      } catch {
+        // Ignore storage errors
       }
-    } finally {
-      if (desktop) {
-        isFileDialogOpenRef.current = false;
-        requestAnimationFrame(() => {
-          if (!document.querySelector('[role="dialog"]')) {
-            const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
-            el?.focus();
-          }
-        });
+      setActiveDialog(null);
+      if (desktop && isFileDialogOpenRef.current) return;
+      if (desktop) isFileDialogOpenRef.current = true;
+      try {
+        const bytes = exportBrailleDocument(doc, opts);
+        const baseTitle = stripDocumentExtension(doc.metadata.title || '未命名文件');
+        const ext = opts.format;
+        const mime =
+          opts.encoding === 'unicode' ? 'text/plain;charset=utf-8' : 'text/plain;charset=ascii';
+        const filterName = opts.format === 'brf' ? '已排版點字 (.brf)' : '未排版點字 (.brl)';
+        const res = await saveBytesFile(bytes, `${baseTitle}.${ext}`, mime, filterName, [ext]);
+        if (res.saved) {
+          const savedName = res.path ? extractFileName(res.path) : `${baseTitle}.${ext}`;
+          const formatLabel = opts.format === 'brf' ? '已排版點字' : '未排版點字';
+          const encLabel =
+            opts.encoding === 'ascii-upper'
+              ? 'ASCII 大寫'
+              : opts.encoding === 'ascii-lower'
+                ? 'ASCII 小寫'
+                : 'Unicode 點字';
+          announce(`已匯出${formatLabel} ${savedName}（${encLabel}）`);
+        }
+      } finally {
+        if (desktop) {
+          isFileDialogOpenRef.current = false;
+          requestAnimationFrame(() => {
+            if (!document.querySelector('[role="dialog"]')) {
+              const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+              el?.focus();
+            }
+          });
+        }
       }
-    }
-  }, [doc, desktop, activePane, announce]);
+    },
+    [doc, desktop, activePane, announce],
+  );
 
   const handleExportPlainTxt = useCallback(async () => {
     if (desktop && isFileDialogOpenRef.current) return;
@@ -1240,12 +1283,12 @@ export function App() {
         bytes,
         `${baseTitle}.txt`,
         'text/plain;charset=utf-8',
-        '純文字檔 (.txt)',
+        '印刷字純文字檔 (.txt)',
         ['txt'],
       );
       if (res.saved) {
         const savedName = res.path ? extractFileName(res.path) : `${baseTitle}.txt`;
-        announce(`已匯出純文字檔 ${savedName}`);
+        announce(`已匯出印刷字檔 ${savedName}`);
       }
     } finally {
       if (desktop) {
@@ -1758,13 +1801,8 @@ export function App() {
             onSelect: () => void handleSaveBxb(true),
           },
           { id: 'sep2', label: '', separator: true },
-          { id: 'exp-brf', label: '匯出格式化點字 (.brf)…', onSelect: () => void handleExportBrf() },
-          {
-            id: 'exp-ubrl',
-            label: '匯出 Unicode 點字 (.brl)…',
-            onSelect: () => void handleExportUnicodeBrailleTxt(),
-          },
-          { id: 'exp-txt', label: '匯出一般純文字 (.txt)…', onSelect: () => void handleExportPlainTxt() },
+          { id: 'exp-braille', label: '匯出點字檔…', onSelect: () => setActiveDialog('exportBraille') },
+          { id: 'exp-txt', label: '匯出印刷字檔 (.txt)…', onSelect: () => void handleExportPlainTxt() },
           { id: 'sep3', label: '', separator: true },
           {
             id: 'print',
@@ -2028,7 +2066,6 @@ export function App() {
       handleOpenFile,
       handleSaveBxb,
       handleExportBrf,
-      handleExportUnicodeBrailleTxt,
       handleExportPlainTxt,
       handleUndo,
       handleRedo,
@@ -2065,8 +2102,8 @@ export function App() {
         case 'file:export-brf':
           void handleExportBrf();
           break;
-        case 'file:export-unicode':
-          void handleExportUnicodeBrailleTxt();
+        case 'file:export-braille':
+          setActiveDialog('exportBraille');
           break;
         case 'file:export-txt':
           void handleExportPlainTxt();
@@ -2242,7 +2279,6 @@ export function App() {
     handleSaveBxb,
     handleRequestClose,
     handleExportBrf,
-    handleExportUnicodeBrailleTxt,
     handleExportPlainTxt,
     handleUndo,
     handleRedo,
@@ -2855,6 +2891,16 @@ export function App() {
             commitDocument((prev) => ({ ...prev, layout: nextLayout }));
             announce(`已套用新點字版面：每行 ${nextLayout.width} 格，每頁 ${nextLayout.height} 行`);
           }}
+          onClose={() => setActiveDialog(null)}
+        />
+      )}
+
+      {activeDialog === 'exportBraille' && (
+        <ExportBrailleModal
+          layout={doc.layout}
+          initialFormat={brailleExportPrefs.format}
+          initialEncoding={brailleExportPrefs.encoding}
+          onExport={(opts) => void handleExportBraille(opts)}
           onClose={() => setActiveDialog(null)}
         />
       )}

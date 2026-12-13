@@ -2,8 +2,12 @@
  * `.brf` / `.brl` Standard ASCII Braille Codec (Import & Export).
  */
 
-import { asciiToUnicodeBraille, type BrailleMode } from '../braille/encoding.js';
-import { formatDocumentToBrf } from '../document/formatter.js';
+import {
+  asciiToUnicodeBraille,
+  unicodeBrailleToAscii,
+  type BrailleMode,
+} from '../braille/encoding.js';
+import { formatDocument, formatDocumentToBrf } from '../document/formatter.js';
 import {
   createDefaultLayout,
   nextId,
@@ -11,8 +15,18 @@ import {
   type Paragraph,
 } from '../document/model.js';
 
+export type BrailleExportFormat = 'brf' | 'brl';
+export type BrailleExportEncoding = 'ascii-upper' | 'ascii-lower' | 'unicode';
+
 export interface BrfExportOptions {
   uppercase?: boolean;
+  lineEnding?: '\r\n' | '\n';
+  useFormFeed?: boolean;
+}
+
+export interface BrailleExportOptions {
+  format: BrailleExportFormat;
+  encoding: BrailleExportEncoding;
   lineEnding?: '\r\n' | '\n';
   useFormFeed?: boolean;
 }
@@ -21,6 +35,49 @@ export interface BrfExportOptions {
 export function exportBrf(doc: BxbDocument, options?: BrfExportOptions): Uint8Array {
   const brfText = formatDocumentToBrf(doc, options);
   return new TextEncoder().encode(brfText);
+}
+
+/**
+ * Unified Braille exporter supporting:
+ *  - `format: 'brf'`: formatted according to `doc.layout` (width, height, alignment, indents, headers/footers, `\x0c` page breaks)
+ *  - `format: 'brl'`: unformatted original paragraphs (no forced line wrapping, headers/footers, or page breaks)
+ *  - `encoding`: `'ascii-upper'` (standard BRF), `'ascii-lower'` (lowercase NABCC ASCII), or `'unicode'` (UTF-8 U+2800..U+28FF)
+ */
+export function exportBrailleDocument(
+  doc: BxbDocument,
+  options: BrailleExportOptions,
+): Uint8Array {
+  let out = '';
+
+  if (options.format === 'brf') {
+    if (options.encoding === 'unicode') {
+      const eol = options.lineEnding ?? '\n';
+      const useFormFeed = options.useFormFeed ?? true;
+      const { pages } = formatDocument(doc);
+      const pageStrings = pages.map((page) => page.lines.map((line) => line.braille).join(eol));
+      out = useFormFeed ? pageStrings.join(`${eol}\x0c${eol}`) : pageStrings.join(eol);
+    } else {
+      out = formatDocumentToBrf(doc, {
+        uppercase: options.encoding === 'ascii-upper',
+        lineEnding: options.lineEnding ?? '\r\n',
+        useFormFeed: options.useFormFeed ?? true,
+      });
+    }
+  } else {
+    const unicodeLines = doc.paragraphs.map((p) =>
+      p.phrases.map((ph) => (ph.braille === '$page' ? '' : ph.braille)).join(''),
+    );
+    if (options.encoding === 'unicode') {
+      const eol = options.lineEnding ?? '\n';
+      out = unicodeLines.join(eol);
+    } else {
+      const uppercase = options.encoding === 'ascii-upper';
+      const eol = options.lineEnding ?? '\r\n';
+      out = unicodeLines.map((line) => unicodeBrailleToAscii(line, uppercase)).join(eol);
+    }
+  }
+
+  return new TextEncoder().encode(out);
 }
 
 /**

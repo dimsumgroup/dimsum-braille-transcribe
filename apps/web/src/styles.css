@@ -767,6 +767,44 @@ body,
   gap: 8px;
 }
 
+.export-fieldset {
+  margin: 0;
+}
+
+.export-fieldset legend {
+  font-size: 13.5px;
+  font-weight: 700;
+  padding: 0 6px;
+  color: var(--text);
+}
+
+.radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.radio-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 5px;
+}
+
+.radio-option:hover {
+  background: var(--surface);
+}
+
+.hint-text {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
 .row-between {
   display: flex;
   align-items: center;

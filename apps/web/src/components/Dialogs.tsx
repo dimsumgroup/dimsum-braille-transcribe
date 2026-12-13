@@ -4,6 +4,8 @@ import {
   formatDocument,
   formatDocumentToBrf,
   unicodeBrailleToAscii,
+  type BrailleExportEncoding,
+  type BrailleExportFormat,
   type BxbDocument,
   type CustomDictEntry,
   type PageLayout,
@@ -696,6 +698,130 @@ export function LayoutModal({ layout, onSave, onClose }: LayoutModalProps) {
   );
 }
 
+/* ==================== 5b. Export Braille Modal ==================== */
+
+export interface ExportBrailleModalProps {
+  layout: PageLayout;
+  initialFormat: BrailleExportFormat;
+  initialEncoding: BrailleExportEncoding;
+  onExport: (opts: { format: BrailleExportFormat; encoding: BrailleExportEncoding }) => void;
+  onClose: () => void;
+}
+
+export function ExportBrailleModal({
+  layout,
+  initialFormat,
+  initialEncoding,
+  onExport,
+  onClose,
+}: ExportBrailleModalProps) {
+  const [format, setFormat] = useState<BrailleExportFormat>(initialFormat);
+  const [encoding, setEncoding] = useState<BrailleExportEncoding>(initialEncoding);
+
+  const encodingHint =
+    encoding === 'ascii-upper'
+      ? '國際點字打印機、Duxbury、BrailleApp 及點字顯示器最通用的 6 點標準碼。'
+      : encoding === 'ascii-lower'
+        ? '以小寫字母對應 6 點點位，供偏好小寫 ASCII 的系統或字型使用。'
+        : 'UTF-8 標準 6 點 Unicode 點字，適合於手機、電腦或讀屏直接閱讀，不受 8 點電腦點字大小寫影響。';
+
+  return (
+    <AccessibleModal
+      title="匯出點字檔"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button type="submit" form="export-braille-form" className="btn btn-primary">
+            匯出 .{format}
+          </button>
+        </>
+      }
+    >
+      <form
+        id="export-braille-form"
+        style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onExport({ format, encoding });
+        }}
+      >
+        <fieldset className="card-box export-fieldset" aria-describedby="exp-fmt-hint">
+          <legend>檔案格式</legend>
+          <div className="radio-group">
+            <label className="radio-option">
+              <input
+                type="radio"
+                name="braille-export-format"
+                value="brf"
+                checked={format === 'brf'}
+                onChange={() => setFormat('brf')}
+              />
+              <span>已排版點字 (.brf)</span>
+            </label>
+            <label className="radio-option">
+              <input
+                type="radio"
+                name="braille-export-format"
+                value="brl"
+                checked={format === 'brl'}
+                onChange={() => setFormat('brl')}
+              />
+              <span>未排版點字 (.brl)</span>
+            </label>
+          </div>
+          <p id="exp-fmt-hint" className="hint-text">
+            {format === 'brf'
+              ? `依目前格式設定（每行 ${layout.width} 格、每頁 ${layout.height} 行、對齊、縮排與頁首頁尾）斷行分頁。`
+              : '保留原有段落，不強制斷行或加入頁碼分頁。'}
+          </p>
+        </fieldset>
+
+        <fieldset className="card-box export-fieldset" aria-describedby="exp-enc-hint">
+          <legend>點字編碼</legend>
+          <div className="radio-group">
+            <label className="radio-option">
+              <input
+                type="radio"
+                name="braille-export-encoding"
+                value="ascii-upper"
+                checked={encoding === 'ascii-upper'}
+                onChange={() => setEncoding('ascii-upper')}
+              />
+              <span>ASCII 點字碼（大寫，標準 BRF）</span>
+            </label>
+            <label className="radio-option">
+              <input
+                type="radio"
+                name="braille-export-encoding"
+                value="ascii-lower"
+                checked={encoding === 'ascii-lower'}
+                onChange={() => setEncoding('ascii-lower')}
+              />
+              <span>ASCII 點字碼（小寫）</span>
+            </label>
+            <label className="radio-option">
+              <input
+                type="radio"
+                name="braille-export-encoding"
+                value="unicode"
+                checked={encoding === 'unicode'}
+                onChange={() => setEncoding('unicode')}
+              />
+              <span>Unicode 點字</span>
+            </label>
+          </div>
+          <p id="exp-enc-hint" className="hint-text">
+            {encodingHint}
+          </p>
+        </fieldset>
+      </form>
+    </AccessibleModal>
+  );
+}
+
 /* ==================== 6. Print Preview & Embosser RAW Print (Ctrl+P) ==================== */
 
 interface PrintPreviewModalProps {
@@ -1223,9 +1349,9 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
     {
       title: '6. 專案檔 .bxb 與多格式檔案匯入匯出',
       items: [
-        '支援開啟 .bxb（本工具專案檔）、.brt 點字檔、Word (.docx，含 Word 方程式及 MathType 數學物件)、.rtf、LaTeX (.tex)、Markdown (.md，內含 LaTeX 算式)、格式化點字 (.brf)、Unicode 點字 (.brl) 及純文字 (.txt，自動偵測 UTF-8 / UTF-16 / Big5-HKSCS)。',
+        '支援開啟 .bxb（本工具專案檔）、.brt 點字檔、Word (.docx，含 Word 方程式及 MathType 數學物件)、.rtf、LaTeX (.tex)、Markdown (.md，內含 LaTeX 算式)、點字檔 (.brf／.brl，相容 ASCII 點字碼與 Unicode 點字) 及純文字 (.txt，自動偵測 UTF-8 / UTF-16 / Big5-HKSCS)。',
         '為保護原有檔案，開啟 .brt 等其他格式檔案後，按儲存一律會另存為 .bxb 專案檔，不會覆蓋或損壞原有檔案。',
-        '透過「檔案(F)」選單亦可隨時匯出格式化點字 (.brf)、Unicode 點字 (.brl) 或明眼純文字 (.txt)。',
+        '透過「檔案(F)」選單可選擇「匯出點字檔…」（支援已排版 .brf、未排版 .brl，及 ASCII 大寫／小寫或 Unicode 點字編碼）或「匯出印刷字檔 (.txt)…」。',
       ],
     },
     {

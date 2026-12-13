@@ -25,6 +25,7 @@ Check every user-facing UI string, help modal, documentation file, and release n
 - **NEVER use `打造`**.
 - **NEVER expose `zh-TW` (or locale suffixes) in release filenames, UI text, or docs** — Windows MSI files MUST follow `Dimsum-Braille-Transcribe_<version>_x64_Setup.msi`. Note: `"language": "zh-TW"` in [`tauri.conf.json`](./apps/desktop/src-tauri/tauri.conf.json) and [`tauri.windows.conf.json`](./apps/desktop/src-tauri/tauri.windows.conf.json) is ONLY an internal WiX technical requirement (WiX supports `zh-TW`/CP950 and not `zh-HK`); [`.github/workflows/release.yml`](./.github/workflows/release.yml) automatically renames the uploaded `.msi` to strip the locale tag.
 - **NEVER add old-version uninstall reminders** to release notes or update prompts.
+- **NEVER use `明眼文字` / `明眼純文字`** — always use **`印刷字`** (e.g., `匯出印刷字檔 (.txt)`).
 
 ## 4. Core Architectural & Accessibility Invariants
 1. **Screen-Reader-First Focus Mode (`NVDA` / `JAWS` / `VoiceOver`):**

@@ -35,7 +35,7 @@ export interface DesktopAppUpdateInfo {
   notes?: string;
 }
 
-export const APP_VERSION = '0.2.0-beta.4';
+export const APP_VERSION = '0.2.0-beta.5';
 export const IS_PRERELEASE = APP_VERSION.includes('-');
 
 /** Official Dimsum Group website (hub for Dimsum Braille IME, Dimsum Braille Transcribe, etc.). */

@@ -448,6 +448,43 @@ export function MathGuideContent({ mod, alt }: { mod: string; alt: string }) {
                 <td className="math-guide-mono">{"xqlx'w%' #fj km_/h-kbxqtv1w%' #i4h m_/s;9#b="}</td>
               </tr>
               <tr>
+                <td>坐標與短破折號</td>
+                <td>
+                  <code>點 A 及點 B 的坐標分別為 (–4, –1) 及 (9, –1)。</code>
+                </td>
+                <td>開</td>
+                <td className="math-guide-mono">
+                  ⠞⠖⠁⠀⠠⠁⠀⠗⠢⠄⠞⠖⠁⠀⠰⠠⠃⠀⠞⠗⠉⠕⠂⠏⠽⠋⠫⠏⠾⠄⠺⠩⠂⠀⠐⠣⠐⠤⠼⠙⠂⠀⠐⠤⠼⠁⠐⠜⠀⠗⠢⠄⠀⠐⠣⠼⠊⠂⠀⠐⠤⠼⠁⠐⠜⠿
+                </td>
+                <td className="math-guide-mono">
+                  {'t6a ,a r5\'t6a ;,b trco1pyf$p)\'w%1 "<"-#d1 "-#a"> r5\' "<#i1 "-#a">='}
+                </td>
+              </tr>
+              <tr>
+                <td>乘法中圓點</td>
+                <td>
+                  <code>化簡 a²·a³ = a⁵。</code>
+                </td>
+                <td>關</td>
+                <td className="math-guide-mono">
+                  ⠋⠃⠈⠅⠘⠁⠀⠁⠰⠔⠼⠃⠐⠲⠁⠔⠼⠉⠀⠐⠶⠀⠁⠰⠔⠼⠑⠿
+                </td>
+                <td className="math-guide-mono">{'fb@k^a a;9#b"4a9#c "7 a;9#e='}</td>
+              </tr>
+              <tr>
+                <td>試卷標題保護</td>
+                <td>
+                  <code>2022-DSE 數學試卷（6A 班，8:30 - 10:00）</code>
+                </td>
+                <td>開</td>
+                <td className="math-guide-mono">
+                  ⠼⠃⠚⠃⠃⠤⠠⠠⠙⠎⠑⠀⠎⠧⠈⠓⠻⠄⠎⠊⠈⠅⠆⠁⠀⠶⠀⠼⠋⠠⠁⠀⠏⠘⠤⠀⠼⠓⠒⠼⠉⠚⠀⠤⠀⠼⠁⠚⠒⠼⠚⠚⠶
+                </td>
+                <td className="math-guide-mono">
+                  {'#bjbb-,,dse sv@h]\'si@k2a 7 #f,a p^- #h3#cj - #aj3#jj7'}
+                </td>
+              </tr>
+              <tr>
                 <td>一元二次方程</td>
                 <td>
                   <code>{'求 $x^2 + 3x - 5 = 0$ 的解。'}</code>

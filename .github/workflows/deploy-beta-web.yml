@@ -5,20 +5,28 @@ on:
     branches: [feat/ueb-math]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web-beta
+  cancel-in-progress: false
+
 jobs:
   deploy-cloudflare-beta:
     name: Build & Deploy Beta to beta.transcribe.dimsumbrl.work
+    if: github.ref == 'refs/heads/feat/ueb-math'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -30,18 +38,21 @@ jobs:
           python3 scripts/build_dict.py --verify
           python3 scripts/build_manifest.py
 
-      - name: Install dependencies & build Beta Web PWA
+      - name: Install dependencies, test & build Beta Web PWA
         run: |
           pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
           pnpm build
+          test -f apps/web/dist/sw.js
 
       - name: Deploy static assets to Beta Cloudflare Worker (beta.transcribe.dimsumbrl.work)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "CLOUDFLARE_API_TOKEN secret not configured yet; skipping Beta Cloudflare deploy."
-            exit 0
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets must be configured."
+            exit 1
           fi
           pnpm --filter @dimsum/web run cf:deploy:beta

@@ -285,37 +285,41 @@ def build(verify: bool = True) -> dict:
         else:
             multi_words.add(word)
 
-    # Verification assertions
+    # Verification checks (explicit ValueError instead of assert so `python -O` cannot bypass)
     if verify:
+        def check(cond: bool, msg: str) -> None:
+            if not cond:
+                raise ValueError(msg)
+
         for word, code in final_entries:
-            assert "#" not in code, f"Hash shortcut leaked: {word}\t{code}"
-            assert not any(is_pua(c) for c in word), f"PUA leaked: {word}\t{code}"
+            check("#" not in code, f"Hash shortcut leaked: {word}\t{code}")
+            check(not any(is_pua(c) for c in word), f"PUA leaked: {word}\t{code}")
             if len(word) == 1:
-                assert word not in EXCLUDED_SIMPLIFIED, f"Excluded simplified leaked: {word}"
+                check(word not in EXCLUDED_SIMPLIFIED, f"Excluded simplified leaked: {word}")
             syls = code.split(" ")
-            assert len(syls) == len(word), f"Syllable count mismatch: {word} ({len(word)}) vs {code} ({len(syls)})"
+            check(len(syls) == len(word), f"Syllable count mismatch: {word} ({len(word)}) vs {code} ({len(syls)})")
             for syl in syls:
-                assert len(syl) >= 1, f"Empty syllable: {word}\t{code}"
+                check(len(syl) >= 1, f"Empty syllable: {word}\t{code}")
                 for ch in syl:
-                    assert ch in VALID_NABCC_CHARS, f"Invalid NABCC char {ch!r} in {word}\t{code}"
+                    check(ch in VALID_NABCC_CHARS, f"Invalid NABCC char {ch!r} in {word}\t{code}")
 
         # Spot-check critical multi-char words & fixes
         lookup = collections.defaultdict(list)
         for w, c in final_entries:
             lookup[w].append(c)
-        assert lookup["銀行"][0] == "g$' h;'", f"Unexpected 銀行: {lookup['銀行']}"
-        assert lookup["行動"][0] == "hg' t81", f"Unexpected 行動: {lookup['行動']}"
-        assert lookup["行街"][0] == "hc' k+", f"Unexpected 行街: {lookup['行街']}"
-        assert lookup["元朗安寧路"][0] == "2' l;, n n0' lv1", f"Unexpected 元朗安寧路: {lookup['元朗安寧路']}"
-        assert lookup["新屋嶺第一巷"][0] == "s$ q l0, t%1 j9 h;1", f"Unexpected 新屋嶺第一巷: {lookup['新屋嶺第一巷']}"
-        assert lookup["後腦杓"][0] == 'h*1 nv, s["', f"Unexpected 後腦杓: {lookup['後腦杓']}"
-        assert lookup["星凱·堤岸"][0] == "s0 h<a ;2 )%' gn1", f"Unexpected 星凱·堤岸: {lookup['星凱·堤岸']}"
-        assert lookup["我"][0] == "go,", f"Unexpected 我: {lookup['我']}"
-        assert lookup["的"][0] == "tr", f"Unexpected 的: {lookup['的']}"
-        assert lookup["嚤"][0] == "mo", f"Unexpected 嚤: {lookup['嚤']}"
-        assert lookup["膥"][0] == "xs", f"Unexpected 膥: {lookup['膥']}"
-        assert lookup["裇"][0] == "sx", f"Unexpected 裇: {lookup['裇']}"
-        assert lookup["鈪"][0] == 'gk"', f"Unexpected 鈪: {lookup['鈪']}"
+        check(lookup["銀行"][0] == "g$' h;'", f"Unexpected 銀行: {lookup['銀行']}")
+        check(lookup["行動"][0] == "hg' t81", f"Unexpected 行動: {lookup['行動']}")
+        check(lookup["行街"][0] == "hc' k+", f"Unexpected 行街: {lookup['行街']}")
+        check(lookup["元朗安寧路"][0] == "2' l;, n n0' lv1", f"Unexpected 元朗安寧路: {lookup['元朗安寧路']}")
+        check(lookup["新屋嶺第一巷"][0] == "s$ q l0, t%1 j9 h;1", f"Unexpected 新屋嶺第一巷: {lookup['新屋嶺第一巷']}")
+        check(lookup["後腦杓"][0] == 'h*1 nv, s["', f"Unexpected 後腦杓: {lookup['後腦杓']}")
+        check(lookup["星凱·堤岸"][0] == "s0 h<a ;2 )%' gn1", f"Unexpected 星凱·堤岸: {lookup['星凱·堤岸']}")
+        check(lookup["我"][0] == "go,", f"Unexpected 我: {lookup['我']}")
+        check(lookup["的"][0] == "tr", f"Unexpected 的: {lookup['的']}")
+        check(lookup["嚤"][0] == "mo", f"Unexpected 嚤: {lookup['嚤']}")
+        check(lookup["膥"][0] == "xs", f"Unexpected 膥: {lookup['膥']}")
+        check(lookup["裇"][0] == "sx", f"Unexpected 裇: {lookup['裇']}")
+        check(lookup["鈪"][0] == 'gk"', f"Unexpected 鈪: {lookup['鈪']}")
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     tsv_bytes = ("\n".join(f"{w}\t{c}" for w, c in final_entries) + "\n").encode("utf-8")

@@ -1,4 +1,4 @@
-name: Check Official liblouis Table Updates
+name: Check Upstream Engine Updates (liblouis & MathCAT)
 
 on:
   schedule:
@@ -10,34 +10,125 @@ permissions:
   issues: write
   contents: read
 
+concurrency:
+  group: check-upstream-updates
+  cancel-in-progress: false
+
 jobs:
-  check-liblouis:
+  check-upstream:
+    name: Check liblouis & MathCAT Upstream Releases
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Compare bundled liblouis version against upstream latest release
+      - name: Check official liblouis upstream release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          CURRENT=$(jq -r '.version' packages/core/assets/liblouis/english-tables-meta.json)
-          LATEST_TAG=$(curl -fsSL https://api.github.com/repos/liblouis/liblouis/releases/latest | jq -r '.tag_name')
+          set -euo pipefail
+          CURRENT="$(jq -r '.version' packages/core/assets/liblouis/english-tables-meta.json)"
+          LATEST_TAG="$(gh api repos/liblouis/liblouis/releases/latest --jq '.tag_name')"
           LATEST="${LATEST_TAG#v}"
-          echo "Bundled liblouis: $CURRENT | Upstream latest: $LATEST"
-          if [ "$CURRENT" != "$LATEST" ] && [ -n "$LATEST" ] && [ "$LATEST" != "null" ]; then
-            EXISTING=$(gh issue list --search "liblouis $LATEST in:title" --state open --json number --jq 'length')
+          echo "Bundled liblouis: ${CURRENT} | Upstream latest: ${LATEST}"
+
+          IS_NEWER="$(python3 - "$CURRENT" "$LATEST" << 'PYEOF'
+          import re, sys
+          def parse(v):
+              v = v.lstrip("vV")
+              m = re.match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-(.+))?$", v)
+              if not m:
+                  return None
+              core = tuple(int(x or 0) for x in m.groups()[:3])
+              pre = m.group(4)
+              return (core, 0 if pre else 1, pre or "")
+          c, l = parse(sys.argv[1]), parse(sys.argv[2])
+          print("true" if (c and l and l > c) else "false")
+          PYEOF
+          )"
+
+          if [ "$IS_NEWER" = "true" ]; then
+            EXISTING="$(gh issue list --state all --limit 100 --json title | jq --arg v "v${LATEST}" '[.[] | select((.title | contains("liblouis")) and (.title | contains($v)))] | length')"
             if [ "$EXISTING" -eq 0 ]; then
-              gh issue create \
-                --title "官方 liblouis 新版本可供更新：v$LATEST（目前為 v$CURRENT）" \
-                --body "偵測到上游官方 [liblouis/liblouis](https://github.com/liblouis/liblouis/releases/tag/$LATEST_TAG) 已發佈 **v$LATEST**（目前專案內建為 v$CURRENT）。
+              BODY_FILE="$(mktemp)"
+              cat <<EOF > "$BODY_FILE"
+          偵測到上游官方 [liblouis/liblouis](https://github.com/liblouis/liblouis/releases/tag/${LATEST_TAG}) 已發佈 **v${LATEST}**（目前專案內建為 v${CURRENT}）。
 
           更新步驟：
+
           \`\`\`bash
-          LIBLOUIS_VERSION=$LATEST pnpm build:liblouis
+          LIBLOUIS_VERSION=${LATEST} pnpm build:liblouis
           pnpm build:manifest
           pnpm test && pnpm build
           \`\`\`
 
-          推送至 \`main\` 後，網頁版將自動更新最新官方英文點字表，桌面版亦會在「字表與程式更新中心」提供使用者自由選擇更新。"
+          推送至 \`main\` 後，網頁版將自動更新最新官方英文點字表，桌面版亦會在「字表與程式更新中心」提供使用者自由選擇更新。
+          EOF
+              gh issue create \
+                --title "官方 liblouis 新版本可供更新：v${LATEST}（目前為 v${CURRENT}）" \
+                --body-file "$BODY_FILE"
+              rm -f "$BODY_FILE"
+            else
+              echo "Issue for liblouis v${LATEST} already exists; skipping."
+            fi
+          fi
+
+      - name: Check DAISY MathCAT upstream crate release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ ! -f packages/core/assets/mathcat/mathcat-meta.json ]; then
+            echo "mathcat-meta.json not present on this branch; skipping MathCAT check."
+            exit 0
+          fi
+          CURRENT="$(jq -r '.version' packages/core/assets/mathcat/mathcat-meta.json)"
+          LATEST="$(curl -fsSL -A "dimsum-braille-transcribe-ci (https://github.com/dimsumgroup/dimsum-braille-transcribe)" https://crates.io/api/v1/crates/mathcat | jq -r '.crate.max_stable_version // empty')"
+          echo "Bundled MathCAT: ${CURRENT} | Upstream crates.io stable: ${LATEST}"
+
+          if [ -z "$LATEST" ] || [ "$LATEST" = "null" ]; then
+            echo "Could not determine upstream MathCAT version; skipping."
+            exit 0
+          fi
+
+          IS_NEWER="$(python3 - "$CURRENT" "$LATEST" << 'PYEOF'
+          import re, sys
+          def parse(v):
+              v = v.lstrip("vV")
+              m = re.match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-(.+))?$", v)
+              if not m:
+                  return None
+              core = tuple(int(x or 0) for x in m.groups()[:3])
+              pre = m.group(4)
+              return (core, 0 if pre else 1, pre or "")
+          c, l = parse(sys.argv[1]), parse(sys.argv[2])
+          print("true" if (c and l and l > c) else "false")
+          PYEOF
+          )"
+
+          if [ "$IS_NEWER" = "true" ]; then
+            EXISTING="$(gh issue list --state all --limit 100 --json title | jq --arg v "v${LATEST}" '[.[] | select((.title | contains("MathCAT")) and (.title | contains($v)))] | length')"
+            if [ "$EXISTING" -eq 0 ]; then
+              BODY_FILE="$(mktemp)"
+              cat <<EOF > "$BODY_FILE"
+          偵測到上游 [DAISY MathCAT](https://crates.io/crates/mathcat)（[NSoiffer/MathCAT](https://github.com/NSoiffer/MathCAT)）已發佈穩定版 **v${LATEST}**（目前專案內建為 v${CURRENT}）。
+
+          更新步驟：
+
+          \`\`\`bash
+          # 1. 更新 scripts/mathcat-wasm/Cargo.toml 中的 mathcat 版本號至 ${LATEST}
+          # 2. 重新編譯 MathCAT WASM 並更新 manifest
+          pnpm build:mathcat
+          pnpm build:manifest
+          pnpm typecheck && pnpm test && pnpm build
+          \`\`\`
+
+          請先於測試分支確認所有 UEB 數學點字測試樣本無回歸，再合併並發佈新版。
+          EOF
+              gh issue create \
+                --title "DAISY MathCAT 新版本可供更新：v${LATEST}（目前為 v${CURRENT}）" \
+                --body-file "$BODY_FILE"
+              rm -f "$BODY_FILE"
+            else
+              echo "Issue for MathCAT v${LATEST} already exists; skipping."
             fi
           fi

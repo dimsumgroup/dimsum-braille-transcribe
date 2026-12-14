@@ -36,8 +36,9 @@ if [ "${1:-}" = "--clean" ] || [ ! -f "${BUILD_DIR}/liblouis/.libs/liblouis.a" ]
       ac_cv_func_malloc_0_nonnull=yes \
       ac_cv_func_realloc_0_nonnull=yes \
       CFLAGS="-O3"
-    emmake make -C gnulib -j"$(nproc)"
-    emmake make -C liblouis -j"$(nproc)"
+    JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+    emmake make -C gnulib -j"${JOBS}"
+    emmake make -C liblouis -j"${JOBS}"
   )
 fi
 

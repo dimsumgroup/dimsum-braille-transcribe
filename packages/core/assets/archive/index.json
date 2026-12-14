@@ -1,0 +1,30 @@
+{
+  "cantonese": [
+    {
+      "version": "7.0-20261019",
+      "file": "cantonese/dimsum_dict-7.0-20261019.tsv.gz",
+      "releasedAt": "2026-10-19T00:00:00Z",
+      "notes": "2026-10-19 歷史版本（點心粵語點字庫 2026-10-19；新增粵語用字、香港及世界地名與常用字）"
+    },
+    {
+      "version": "7.0-20260914",
+      "file": "cantonese/dimsum_dict-7.0-20260914.tsv.gz",
+      "releasedAt": "2026-09-14T00:00:00Z",
+      "notes": "2026-09-14 歷史版本（點心粵語點字庫 2026-09-14；新增粵語用字與大量香港地名）"
+    }
+  ],
+  "english": [
+    {
+      "version": "3.39.0",
+      "file": "english/english-tables-3.39.0.json.gz",
+      "releasedAt": "2026-09-01T15:57:57Z",
+      "notes": "Official liblouis v3.39.0 English (UEB/US G1/G2, Comp6/8) tables"
+    },
+    {
+      "version": "3.38.0",
+      "file": "english/english-tables-3.38.0.json.gz",
+      "releasedAt": "2026-06-01T15:37:26Z",
+      "notes": "Official liblouis v3.38.0 English (UEB/US G1/G2, Comp6/8) tables"
+    }
+  ]
+}

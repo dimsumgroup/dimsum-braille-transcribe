@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-14T04:26:09Z",
+  "generatedAt": "2026-12-14T06:34:13Z",
   "cantonese": {
     "id": "dimsum-cantonese-braille",
     "name": "點心粵語點字字庫",
@@ -21,6 +21,22 @@
         "sha256": "a863dbd0a94628ded5d6c107ac09985dd8b0a7d7f4f9c473d5f99db937e50fad",
         "notes": "2026-11-21 新增粵語用字，新增香港地名，新增常用字，刪除錯字",
         "releasedAt": "2026-12-14T04:26:09Z"
+      },
+      {
+        "version": "7.0-20261019",
+        "url": "tables/archive/dimsum_dict-7.0-20261019.tsv.gz",
+        "sizeBytes": 1898075,
+        "sha256": "d2ae51c33712e55f98a75202ee1cfb9e514e163a7ab0cdce4b7565e9dfcd506b",
+        "notes": "2026-10-19 歷史版本（點心粵語點字庫 2026-10-19；新增粵語用字、香港及世界地名與常用字）",
+        "releasedAt": "2026-10-19T00:00:00Z"
+      },
+      {
+        "version": "7.0-20260914",
+        "url": "tables/archive/dimsum_dict-7.0-20260914.tsv.gz",
+        "sizeBytes": 1895987,
+        "sha256": "ea97290706b735569afeb0b80a992211e046fb107369c1cc7145d4ab1a5439c8",
+        "notes": "2026-09-14 歷史版本（點心粵語點字庫 2026-09-14；新增粵語用字與大量香港地名）",
+        "releasedAt": "2026-09-14T00:00:00Z"
       }
     ]
   },
@@ -68,6 +84,22 @@
         "sha256": "26bc238bc3a504d902303eecd38f88a3224ca47464e76989b95e2aa1204e782d",
         "notes": "Official liblouis v3.40.0 English (UEB/US G1/G2, Comp6/8) tables",
         "releasedAt": "2026-12-10T03:28:35Z"
+      },
+      {
+        "version": "3.39.0",
+        "url": "tables/archive/english-tables-3.39.0.json.gz",
+        "sizeBytes": 69637,
+        "sha256": "2dc7919a8cf45a59c202af335c63edc222f1d4961be9c6ade1ec300feb6d7294",
+        "notes": "Official liblouis v3.39.0 English (UEB/US G1/G2, Comp6/8) tables",
+        "releasedAt": "2026-09-01T15:57:57Z"
+      },
+      {
+        "version": "3.38.0",
+        "url": "tables/archive/english-tables-3.38.0.json.gz",
+        "sizeBytes": 74108,
+        "sha256": "828d997904e1a290c913d94c326b9287d4aa852e398809e3b15fc4d5e74b3517",
+        "notes": "Official liblouis v3.38.0 English (UEB/US G1/G2, Comp6/8) tables",
+        "releasedAt": "2026-06-01T15:37:26Z"
       }
     ]
   },

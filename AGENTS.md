@@ -105,9 +105,10 @@ python3 -c "import xml.etree.ElementTree as ET; t=open('apps/desktop/src-tauri/w
 
 ## 7. Release & Dictionary Update Checklists
 - **Dictionary-only update (zero app rebuild required):**
-  1. Edit `data/sources/dimsum_cb_spaces_sorted_fixed.dict.yaml` and **increment `version:` on line 5** (e.g. `"7.0"` → `"7.1"`).
-  2. Push to `main`. `deploy-web.yml` runs `build_dict.py --verify` + `build_manifest.py` and deploys to `transcribe.dimsumbrl.work`.
-  3. Future Desktop installer builds (`release.yml`) also auto-compile the latest `.dict.yaml` into the installer bundle.
+  1. Archive the outgoing `packages/core/assets/dimsum_dict.tsv.gz` as `packages/core/assets/archive/cantonese/dimsum_dict-<old-version>.tsv.gz` and append its entry to [`packages/core/assets/archive/index.json`](./packages/core/assets/archive/index.json) (all historical versions are retained without cap so teachers can switch back to any previous version).
+  2. Edit `data/sources/dimsum_cb_spaces_sorted_fixed.dict.yaml` and **increment `version:` on line 5** (e.g. `"7.0"` → `"7.1"`).
+  3. Push to `main`. `deploy-web.yml` runs `build_dict.py --verify` + `build_manifest.py` and deploys to `transcribe.dimsumbrl.work`.
+  4. Future Desktop installer builds (`release.yml`) also auto-compile the latest `.dict.yaml` into the installer bundle.
 - **Full Desktop + Web App Release (`vX.Y.Z` or pre-release `vX.Y.Z-beta.N`):**
   1. Bump the version string in **all 6 files** consistently:
      - `package.json`

@@ -25,7 +25,6 @@ WEB_TABLES_DIR = WEB_PUBLIC / "tables"
 WEB_ARCHIVE_DIR = WEB_TABLES_DIR / "archive"
 WEB_LIBLOUIS_DIR = WEB_PUBLIC / "liblouis"
 WEB_MATHCAT_DIR = WEB_PUBLIC / "mathcat"
-MAX_HISTORY_ENTRIES = 5
 
 
 def build_history_entries(
@@ -39,8 +38,8 @@ def build_history_entries(
 ) -> list[dict]:
     """
     Publish versioned archive copies into apps/web/public/tables/archive/ and return
-    up to MAX_HISTORY_ENTRIES manifest entries (current version + any preserved older
-    versions under packages/core/assets/archive/<kind>/).
+    all manifest entries (current version + every preserved older version registered
+    under packages/core/assets/archive/index.json, with no version count cap).
     """
     WEB_ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
     prefix = "dimsum_dict" if kind == "cantonese" else "english-tables"
@@ -64,7 +63,7 @@ def build_history_entries(
     )
     seen_versions.add(current_version)
 
-    # 2. Include any preserved older archive bundles listed in packages/core/assets/archive/index.json
+    # 2. Include all preserved older archive bundles listed in packages/core/assets/archive/index.json
     index_path = CORE_ARCHIVE_DIR / "index.json"
     if index_path.exists():
         index_data = json.loads(index_path.read_text(encoding="utf-8"))
@@ -91,8 +90,6 @@ def build_history_entries(
                 }
             )
             seen_versions.add(ver)
-            if len(entries) >= MAX_HISTORY_ENTRIES:
-                break
 
     return entries
 

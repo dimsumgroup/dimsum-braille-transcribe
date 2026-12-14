@@ -5,8 +5,11 @@ import {
   CantoneseDictionary,
   LiblouisEngine,
   MixedBrailleTranslator,
+  translateCantoneseSegment,
+  verifySha256,
   type EnglishBrailleMode,
   type LiblouisModuleFactory,
+  type TablesManifest,
   unicodeBrailleToAscii,
 } from '../src/index.js';
 
@@ -142,5 +145,67 @@ describe('Liblouis v3.40.0 WASM & Mixed Cantonese/English Translator', () => {
     const shortCjkBrl = louis.translate('點', 'ueb-g2');
     const longCjkBrl = louis.translate(longCjk, 'ueb-g2');
     expect(longCjkBrl.length).toBeGreaterThanOrEqual(shortCjkBrl.length * 40);
+  });
+
+  it('loads and translates cleanly with every archived Cantonese and official liblouis English table version', async () => {
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(ASSETS_DIR, 'tables-manifest.json'), 'utf-8'),
+    ) as TablesManifest;
+    const webPublic = path.resolve(ASSETS_DIR, '../../../apps/web/public');
+    const resolveArchiveFile = (kind: 'cantonese' | 'english', url: string, version: string): string => {
+      const staged = path.join(webPublic, url);
+      if (fs.existsSync(staged)) return staged;
+      if (kind === 'cantonese') {
+        if (version === manifest.cantonese.version) return path.join(ASSETS_DIR, 'dimsum_dict.tsv.gz');
+        return path.join(ASSETS_DIR, 'archive', 'cantonese', path.basename(url));
+      }
+      if (version === manifest.english.version) {
+        return path.join(ASSETS_DIR, 'liblouis', 'english-tables.json.gz');
+      }
+      return path.join(ASSETS_DIR, 'archive', 'english', path.basename(url));
+    };
+
+    // 1. Verify all Cantonese history entries (latest + older snapshots)
+    expect(manifest.cantonese.history?.length ?? 0).toBeGreaterThanOrEqual(3);
+    const cantoGlassByVersion = new Map<string, string>();
+    for (const item of manifest.cantonese.history ?? []) {
+      const bytes = new Uint8Array(
+        fs.readFileSync(resolveArchiveFile('cantonese', item.url, item.version)),
+      );
+      expect(await verifySha256(bytes, item.sha256)).toBe(true);
+      const histDict = new CantoneseDictionary();
+      histDict.loadFromBytes(bytes);
+      const glassBrl = translateCantoneseSegment('玻璃', histDict)
+        .map((p) => p.braille)
+        .join('');
+      expect(glassBrl.length).toBeGreaterThan(0);
+      cantoGlassByVersion.set(item.version, glassBrl);
+    }
+    // Real verifiable difference between v7.0.1 and v7.0-20261019
+    expect(cantoGlassByVersion.get('7.0.1')).not.toBe(cantoGlassByVersion.get('7.0-20261019'));
+
+    // 2. Verify all official liblouis English history entries mount & translate cleanly on liblouis.wasm
+    expect(manifest.english.history?.length ?? 0).toBeGreaterThanOrEqual(3);
+    const originalTablesBytes = new Uint8Array(
+      fs.readFileSync(path.join(ASSETS_DIR, 'liblouis', 'english-tables.json.gz')),
+    );
+    try {
+      for (const item of manifest.english.history ?? []) {
+        const bytes = new Uint8Array(
+          fs.readFileSync(resolveArchiveFile('english', item.url, item.version)),
+        );
+        expect(await verifySha256(bytes, item.sha256)).toBe(true);
+        louis.mountTablesFromBytes(bytes);
+        expect(louis.getTablesVersion()).toBe(item.version);
+        for (const mode of ['ueb-g1', 'ueb-g2', 'us-g1', 'us-g2', 'comp6', 'comp8'] as EnglishBrailleMode[]) {
+          const brl = louis.translate('Hello world 2026!', mode);
+          const back = louis.backTranslate(brl, mode);
+          expect(brl.length).toBeGreaterThan(0);
+          expect(back.toLowerCase()).toContain('hello');
+        }
+      }
+    } finally {
+      louis.mountTablesFromBytes(originalTablesBytes);
+    }
   });
 });

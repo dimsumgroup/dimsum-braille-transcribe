@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   asciiToUnicodeBraille,
+  compareVersions,
   formatDocument,
   formatDocumentToBrf,
+  listAvailableTableVersions,
   unicodeBrailleToAscii,
   type BrailleExportEncoding,
   type BrailleExportFormat,
@@ -11,6 +13,7 @@ import {
   type PageLayout,
   type PhraseToken,
   type ReverseCandidate,
+  type TableArchiveEntry,
   type TableUpdateCheckResult,
 } from '@dimsum/core';
 import {
@@ -30,7 +33,7 @@ import {
   type DesktopAppUpdateInfo,
   type PrinterInfo,
 } from '../services/platform';
-import type { InstalledTableVersions } from '../services/tableStore';
+import type { InstalledTableVersions, TableKind } from '../services/tableStore';
 import { MathGuideContent } from './MathGuideContent';
 
 interface ModalProps {
@@ -1052,11 +1055,22 @@ export function PrintPreviewModal({
 interface UpdatesModalProps {
   versions: InstalledTableVersions;
   liblouisWasmVersion: string;
+  mathCatVersion?: string;
   initialTableCheck?: TableUpdateCheckResult | null;
+  initialManifestUrl?: string | null;
   initialAppUpdate?: DesktopAppUpdateInfo | null;
-  onCheckTables: () => Promise<TableUpdateCheckResult>;
+  onCheckTables: () => Promise<{ check: TableUpdateCheckResult; manifestUrl: string }>;
   onAppUpdateChecked?: (info: DesktopAppUpdateInfo) => void;
-  onApplyTableUpdate: (kind: 'cantonese' | 'english') => Promise<void>;
+  onApplyTableUpdate: (kind: TableKind) => Promise<void>;
+  onSwitchTableToArchive: (
+    kind: TableKind,
+    entry: TableArchiveEntry,
+    manifestUrl: string,
+    pin: boolean,
+  ) => Promise<void>;
+  onSwitchTableToBundled: (kind: TableKind, pin: boolean) => Promise<void>;
+  onRollbackTableToPrevious: (kind: TableKind) => Promise<void>;
+  onToggleTablePin: (kind: TableKind, pinned: boolean) => void;
   onRollbackTables: () => Promise<void>;
   onClose: () => void;
 }
@@ -1064,11 +1078,17 @@ interface UpdatesModalProps {
 export function UpdatesModal({
   versions,
   liblouisWasmVersion,
+  mathCatVersion,
   initialTableCheck = null,
+  initialManifestUrl = null,
   initialAppUpdate = null,
   onCheckTables,
   onAppUpdateChecked,
   onApplyTableUpdate,
+  onSwitchTableToArchive,
+  onSwitchTableToBundled,
+  onRollbackTableToPrevious,
+  onToggleTablePin,
   onRollbackTables,
   onClose,
 }: UpdatesModalProps) {
@@ -1076,8 +1096,48 @@ export function UpdatesModal({
   const [checking, setChecking] = useState(false);
   const [updatingKind, setUpdatingKind] = useState<string | null>(null);
   const [checkResult, setCheckResult] = useState<TableUpdateCheckResult | null>(initialTableCheck);
+  const [manifestUrl, setManifestUrl] = useState<string | null>(initialManifestUrl);
   const [appUpdate, setAppUpdate] = useState<DesktopAppUpdateInfo | null>(initialAppUpdate);
   const [message, setMessage] = useState('');
+  const [selectedCantoTarget, setSelectedCantoTarget] = useState<string>('__bundled__');
+  const [selectedEnTarget, setSelectedEnTarget] = useState<string>('__bundled__');
+
+  const cantoAvailableVersions = checkResult
+    ? listAvailableTableVersions(checkResult.remoteManifest.cantonese)
+    : [];
+  const enAvailableVersions = checkResult
+    ? listAvailableTableVersions(checkResult.remoteManifest.english)
+    : [];
+
+  useEffect(() => {
+    if (cantoAvailableVersions.length > 0) {
+      const curMatch = cantoAvailableVersions.find((v) => v.version === versions.cantoneseVersion);
+      setSelectedCantoTarget(
+        versions.cantoneseSource === 'bundled'
+          ? '__bundled__'
+          : curMatch
+            ? `archive:${curMatch.version}`
+            : `archive:${cantoAvailableVersions[0]!.version}`,
+      );
+    } else {
+      setSelectedCantoTarget('__bundled__');
+    }
+  }, [checkResult, versions.cantoneseVersion, versions.cantoneseSource]);
+
+  useEffect(() => {
+    if (enAvailableVersions.length > 0) {
+      const curMatch = enAvailableVersions.find((v) => v.version === versions.englishVersion);
+      setSelectedEnTarget(
+        versions.englishSource === 'bundled'
+          ? '__bundled__'
+          : curMatch
+            ? `archive:${curMatch.version}`
+            : `archive:${enAvailableVersions[0]!.version}`,
+      );
+    } else {
+      setSelectedEnTarget('__bundled__');
+    }
+  }, [checkResult, versions.englishVersion, versions.englishSource]);
 
   const handleCheckAll = async () => {
     setChecking(true);
@@ -1090,7 +1150,10 @@ export function UpdatesModal({
 
       const tableRes = tableSettled.status === 'fulfilled' ? tableSettled.value : null;
       const appRes = appSettled.status === 'fulfilled' ? appSettled.value : null;
-      if (tableRes) setCheckResult(tableRes);
+      if (tableRes) {
+        setCheckResult(tableRes.check);
+        setManifestUrl(tableRes.manifestUrl);
+      }
       if (appRes) {
         setAppUpdate(appRes);
         onAppUpdateChecked?.(appRes);
@@ -1107,7 +1170,9 @@ export function UpdatesModal({
         return;
       }
 
-      const anyTable = Boolean(tableRes?.cantoneseUpdateAvailable || tableRes?.englishUpdateAvailable);
+      const anyTable = Boolean(
+        tableRes?.check.cantoneseUpdateAvailable || tableRes?.check.englishUpdateAvailable,
+      );
       const anyApp = Boolean(appRes?.available);
 
       if (!anyTable && !anyApp) {
@@ -1117,25 +1182,26 @@ export function UpdatesModal({
       } else if (anyApp) {
         setMessage(`已偵測到主程式新版 v${appRes?.latestVersion}（中英文點字表已是最新），可按下方按鈕下載安裝。`);
       } else {
-        setMessage('已偵測到可用字表更新，請選擇需要更新的項目。');
+        setMessage('已偵測到可用字表更新，您可檢視變更摘要後再決定是否更新或切換版本。');
       }
     } finally {
       setChecking(false);
     }
   };
 
-  const handleUpdateTable = async (kind: 'cantonese' | 'english') => {
+  const handleUpdateTable = async (kind: TableKind) => {
     setUpdatingKind(kind);
     setMessage('');
     try {
       await onApplyTableUpdate(kind);
       setMessage(
         kind === 'cantonese'
-          ? '點心粵語點字字庫已完成更新並即時生效！'
-          : '官方 liblouis 英文點字表已完成更新並即時生效！',
+          ? '點心粵語點字字庫已完成更新並即時生效（舊版已自動備份，可隨時退回）！'
+          : '官方 liblouis 英文點字表已完成更新並即時生效（舊版已自動備份，可隨時退回）！',
       );
       const res = await onCheckTables();
-      setCheckResult(res);
+      setCheckResult(res.check);
+      setManifestUrl(res.manifestUrl);
     } catch (err) {
       setMessage(`更新失敗：${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -1143,17 +1209,226 @@ export function UpdatesModal({
     }
   };
 
-  const handleRollback = async () => {
+  const handleSwitchVersion = async (kind: TableKind) => {
+    const selected = kind === 'cantonese' ? selectedCantoTarget : selectedEnTarget;
+    const label = kind === 'cantonese' ? '點心粵語點字字庫' : '官方 liblouis 英文點字表';
+    setUpdatingKind(`switch-${kind}`);
+    setMessage('');
+    try {
+      if (selected === '__bundled__') {
+        await onSwitchTableToBundled(kind, true);
+        setMessage(`已將${label}切換並固定為隨程式內建版本（不影響另一張字表）。`);
+      } else if (selected.startsWith('archive:')) {
+        const targetVer = selected.slice('archive:'.length);
+        const list = kind === 'cantonese' ? cantoAvailableVersions : enAvailableVersions;
+        const entry = list.find((item) => item.version === targetVer);
+        if (!entry || !manifestUrl) {
+          throw new Error('請先按「立即檢查更新」載入雲端版本清單');
+        }
+        const latestVer =
+          kind === 'cantonese'
+            ? checkResult?.latestCantoneseVersion
+            : checkResult?.latestEnglishVersion;
+        const isOlder = Boolean(latestVer && compareVersions(entry.version, latestVer) < 0);
+        await onSwitchTableToArchive(kind, entry, manifestUrl, isOlder);
+        setMessage(
+          isOlder
+            ? `已將${label}切換至歷史版本 v${entry.version} 並自動固定（重新開啟不會被自動覆蓋）。`
+            : `已將${label}切換至 v${entry.version} 並即時生效。`,
+        );
+      }
+      try {
+        const res = await onCheckTables();
+        setCheckResult(res.check);
+        setManifestUrl(res.manifestUrl);
+      } catch {
+        // Offline switch to bundled still succeeded
+      }
+    } catch (err) {
+      setMessage(`切換版本失敗：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setUpdatingKind(null);
+    }
+  };
+
+  const handleRollbackPrevious = async (kind: TableKind) => {
+    const label = kind === 'cantonese' ? '點心粵語點字字庫' : '官方 liblouis 英文點字表';
+    setUpdatingKind(`prev-${kind}`);
+    setMessage('');
+    try {
+      await onRollbackTableToPrevious(kind);
+      setMessage(`已離線將${label}退回上一版本並固定此版本（不影響另一張字表與個人自訂詞庫）。`);
+    } catch (err) {
+      setMessage(`退回上一版失敗：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setUpdatingKind(null);
+    }
+  };
+
+  const handleRollbackAll = async () => {
     setUpdatingKind('rollback');
     setMessage('');
     try {
       await onRollbackTables();
-      setMessage('已還原至隨程式內建的出廠字表（您的個人自訂詞庫已完整保留）。');
+      setMessage('已將中英文點字表全部還原至隨程式內建版本並取消固定（您的個人自訂詞庫已完整保留）。');
     } catch (err) {
       setMessage(`還原失敗：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setUpdatingKind(null);
     }
+  };
+
+  const renderTableCard = (kind: TableKind, indexLabel: string, title: string) => {
+    const isCanto = kind === 'cantonese';
+    const currentVersion = isCanto ? versions.cantoneseVersion : versions.englishVersion;
+    const bundledVersion =
+      (isCanto ? versions.bundledCantoneseVersion : versions.bundledEnglishVersion) ?? currentVersion;
+    const source = isCanto ? versions.cantoneseSource : versions.englishSource;
+    const pinned = Boolean(isCanto ? versions.cantonesePinned : versions.englishPinned);
+    const prevVersion = isCanto ? versions.previousCantoneseVersion : versions.previousEnglishVersion;
+    const currentNotes = isCanto ? versions.cantoneseNotes : versions.englishNotes;
+    const remoteEntry = checkResult
+      ? isCanto
+        ? checkResult.remoteManifest.cantonese
+        : checkResult.remoteManifest.english
+      : null;
+    const updateAvailable = checkResult
+      ? isCanto
+        ? checkResult.cantoneseUpdateAvailable
+        : checkResult.englishUpdateAvailable
+      : false;
+    const availableVersions = isCanto ? cantoAvailableVersions : enAvailableVersions;
+    const selectedTarget = isCanto ? selectedCantoTarget : selectedEnTarget;
+    const setSelectedTarget = isCanto ? setSelectedCantoTarget : setSelectedEnTarget;
+    const canRollbackPrev = Boolean(prevVersion && prevVersion !== currentVersion);
+
+    return (
+      <div className="card-box">
+        <div className="row-between" style={{ alignItems: 'flex-start', gap: 12 }}>
+          <div style={{ flex: 1 }}>
+            <strong>
+              {indexLabel}. {title}
+            </strong>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
+              目前版本：v{currentVersion}
+              {!isCanto && `（WASM 引擎 v${liblouisWasmVersion}）`}・來源：
+              {source === 'cached' ? '本機快取' : '隨程式內建'}
+              {pinned ? ' ・ 已固定此版本' : ''}
+              {remoteEntry ? ` ・ 遠端最新：v${remoteEntry.version}` : ''}
+            </div>
+            {currentNotes && (
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>
+                目前版本說明：{currentNotes}
+              </div>
+            )}
+            {remoteEntry &&
+              remoteEntry.notes &&
+              (updateAvailable || remoteEntry.notes !== currentNotes) && (
+                <div style={{ fontSize: 12.5, marginTop: 4 }}>
+                  <strong>遠端新版 v{remoteEntry.version} 變更摘要：</strong>
+                  {remoteEntry.notes}
+                </div>
+              )}
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={updatingKind !== null || (checkResult !== null && !updateAvailable)}
+            onClick={() => void handleUpdateTable(kind)}
+          >
+            {updatingKind === kind
+              ? '更新中…'
+              : isCanto
+                ? '更新粵語字庫'
+                : '更新英文點字表'}
+          </button>
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 8,
+            marginTop: 10,
+            paddingTop: 8,
+            borderTop: '1px solid var(--border-color)',
+          }}
+        >
+          <label htmlFor={`table-ver-${kind}`} style={{ fontSize: 13 }}>
+            版本切換：
+          </label>
+          <select
+            id={`table-ver-${kind}`}
+            aria-label={`${title}版本切換`}
+            value={selectedTarget}
+            disabled={updatingKind !== null}
+            onChange={(e) => setSelectedTarget(e.target.value)}
+            style={{ fontSize: 13, maxWidth: 280 }}
+          >
+            <option value="__bundled__">隨程式內建（v{bundledVersion}）</option>
+            {availableVersions.map((item) => (
+              <option key={item.version} value={`archive:${item.version}`}>
+                v{item.version}
+                {remoteEntry && item.version === remoteEntry.version ? '（雲端最新）' : '（歷史歸檔）'}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn"
+            disabled={updatingKind !== null}
+            onClick={() => void handleSwitchVersion(kind)}
+          >
+            {updatingKind === `switch-${kind}` ? '切換中…' : '切換至此版本'}
+          </button>
+          {canRollbackPrev && (
+            <button
+              type="button"
+              className="btn"
+              disabled={updatingKind !== null}
+              onClick={() => void handleRollbackPrevious(kind)}
+            >
+              {updatingKind === `prev-${kind}` ? '退回中…' : `退回上一版 (v${prevVersion})`}
+            </button>
+          )}
+        </div>
+
+        <div style={{ marginTop: 8 }}>
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 13,
+              cursor: 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={pinned}
+              disabled={updatingKind !== null}
+              onChange={(e) => {
+                const nextPinned = e.target.checked;
+                onToggleTablePin(kind, nextPinned);
+                setMessage(
+                  nextPinned
+                    ? `已固定${title}於 v${currentVersion}（${
+                        desktop ? '啟動時不會主動提醒此字表更新' : '重新開啟網頁不會自動覆蓋'
+                      }）。`
+                    : `已取消固定${title}（恢復正常更新檢查）。`,
+                );
+              }}
+            />
+            <span>
+              {desktop
+                ? '固定目前版本（啟動時不主動提醒此字表更新）'
+                : '固定目前版本（暫停此字表背景自動更新）'}
+            </span>
+          </label>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -1162,8 +1437,8 @@ export function UpdatesModal({
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="btn" disabled={updatingKind !== null} onClick={handleRollback}>
-            還原至內建字表
+          <button type="button" className="btn" disabled={updatingKind !== null} onClick={handleRollbackAll}>
+            全部還原至內建字表
           </button>
           <button type="button" className="btn btn-primary" disabled={checking} onClick={handleCheckAll}>
             {checking ? '檢查中…' : '立即檢查更新'}
@@ -1175,14 +1450,14 @@ export function UpdatesModal({
       }
     >
       <div className="card-box">
-        <strong>更新策略說明：</strong>
+        <strong>更新與退版保護說明：</strong>
         {desktop ? (
           <span>
-            目前為<strong>桌面版（v{APP_VERSION}）</strong>：點心粵語字庫、官方 liblouis 英文點字表及主程式皆<strong>不會強制自動覆蓋</strong>，完全由您自行選擇是否下載更新。您的個人自訂詞庫永遠獨立保留。
+            目前為<strong>桌面版（v{APP_VERSION}）</strong>：點心粵語字庫、官方 liblouis 英文點字表及主程式皆<strong>不會強制自動覆蓋</strong>。兩張字表皆可獨立更新、固定版本、切換歷史歸檔或離線退回上一版；已存檔的 <code>.bxb</code> 內容與個人自訂詞庫永遠保留。
           </span>
         ) : (
           <span>
-            目前為<strong>網頁版（PWA v{APP_VERSION}）</strong>：每次開啟網頁時會於背景<strong>自動檢查並安全更新</strong>最新的點心粵語字庫及官方 liblouis 英文點字表（經 SHA-256 校驗後快取離線使用）。
+            目前為<strong>網頁版（PWA v{APP_VERSION}）</strong>：未固定的字表會於啟動時背景檢查並經 SHA-256 校驗安全更新。若您暫時習慣舊版點法，可對個別字表勾選「固定目前版本」、切換回歷史歸檔或退回上一版。
           </span>
         )}
       </div>
@@ -1193,46 +1468,12 @@ export function UpdatesModal({
         </div>
       )}
 
-      <div className="card-box">
-        <div className="row-between">
-          <div>
-            <strong>1. 點心粵語點字字庫（中文）</strong>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-              目前版本：v{versions.cantoneseVersion}（來源：
-              {versions.cantoneseSource === 'cached' ? '已更新本機快取' : '隨程式內建'}）
-              {checkResult && ` ・ 遠端最新：v${checkResult.latestCantoneseVersion}`}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={updatingKind !== null || (checkResult !== null && !checkResult.cantoneseUpdateAvailable)}
-            onClick={() => handleUpdateTable('cantonese')}
-          >
-            {updatingKind === 'cantonese' ? '更新中…' : '更新粵語字庫'}
-          </button>
-        </div>
-      </div>
+      {renderTableCard('cantonese', '1', '點心粵語點字字庫（中文）')}
+      {renderTableCard('english', '2', '官方 liblouis 英文及電腦點字表（UEB / US / Comp6 / Comp8）')}
 
-      <div className="card-box">
-        <div className="row-between">
-          <div>
-            <strong>2. 官方 liblouis 英文及電腦點字表（UEB / US / Comp6 / Comp8）</strong>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-              目前字表版本：v{versions.englishVersion}（WASM 引擎 v{liblouisWasmVersion}，來源：
-              {versions.englishSource === 'cached' ? '已更新本機快取' : '隨程式內建'}）
-              {checkResult && ` ・ 遠端最新：v${checkResult.latestEnglishVersion}`}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={updatingKind !== null || (checkResult !== null && !checkResult.englishUpdateAvailable)}
-            onClick={() => handleUpdateTable('english')}
-          >
-            {updatingKind === 'english' ? '更新中…' : '更新英文點字表'}
-          </button>
-        </div>
+      <div className="card-box" style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+        <strong>UEB 數學點字引擎（DAISY MathCAT v{mathCatVersion || '0.7.8'}）：</strong>
+        數學規則隨主程式版本經香港試卷測試後統一發佈；如僅需調整個別粵語詞組點法，可隨時使用「管理自訂詞庫（Ctrl+F11）」（最高優先級，永不被字表更新覆蓋）。
       </div>
 
       {desktop && (
@@ -1402,10 +1643,11 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
       ],
     },
     {
-      title: '8. 字表與程式更新說明',
+      title: '8. 字表與程式更新說明（支援獨立切換與退回舊版）',
       items: [
-        '網頁版（transcribe.dimsumbrl.work）每次開啟會自動於背景檢查並經 SHA-256 校驗後安全更新粵語字庫與官方英文點字表。',
-        'Windows / macOS 桌面版絕不會強制覆蓋字表或主程式：您可隨時於「工具與檢視(V) → 字表與程式更新中心…」分別選擇是否更新粵語字庫、官方 liblouis 英文點字表或主程式版本，亦可一鍵還原至內建字表。',
+        `於「工具與檢視(V) → 字表與程式更新中心…」（${mod}+Shift+U）可獨立管理粵語字庫與官方 liblouis 英文點字表，更新前可先閱讀變更摘要。`,
+        '網頁版預設會於背景自動安全更新未固定的字表；若暫時習慣舊版點法，可對個別字表勾選「固定目前版本」、切換至雲端歷史歸檔版本或離線一鍵「退回上一版」（互不影響另一張字表）。',
+        'Windows / macOS 桌面版絕不會強制覆蓋字表或主程式，同樣支援獨立切換版本、固定版本與離線退回上一版；已存檔的 .bxb 內容與「管理自訂詞庫」永遠獨立保留。',
       ],
     },
     {

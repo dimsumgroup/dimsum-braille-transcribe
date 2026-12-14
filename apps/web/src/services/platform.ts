@@ -449,6 +449,14 @@ export async function desktopWriteCachedTable(
   await tauriInvoke<void>('write_cached_table', { key, version, data: Array.from(bytes) });
 }
 
+export async function desktopResetCachedTable(
+  key: 'cantonese' | 'english',
+  keepBackup = true,
+): Promise<void> {
+  if (!isTauriDesktop()) return;
+  await tauriInvoke<void>('reset_cached_table', { key, keepBackup });
+}
+
 export async function desktopResetCachedTables(): Promise<void> {
   if (!isTauriDesktop()) return;
   await tauriInvoke<void>('reset_cached_tables');

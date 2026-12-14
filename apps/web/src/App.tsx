@@ -266,6 +266,7 @@ export function App() {
   const [savingBeforeLeave, setSavingBeforeLeave] = useState(false);
   const [userCustomDict, setUserCustomDict] = useState<CustomDictEntry[]>([]);
   const [startupTableCheck, setStartupTableCheck] = useState<TableUpdateCheckResult | null>(null);
+  const [startupManifestUrl, setStartupManifestUrl] = useState<string | null>(null);
   const [startupAppUpdate, setStartupAppUpdate] = useState<DesktopAppUpdateInfo | null>(null);
   const [pendingUpdateSignature, setPendingUpdateSignature] = useState('');
   const [brailleExportPrefs, setBrailleExportPrefs] = useState(loadBrailleExportPrefs);
@@ -307,8 +308,8 @@ export function App() {
 
   const hasAnyUpdate = Boolean(
     startupAppUpdate?.available ||
-      startupTableCheck?.cantoneseUpdateAvailable ||
-      startupTableCheck?.englishUpdateAvailable,
+      (startupTableCheck?.cantoneseUpdateAvailable && !versions?.cantonesePinned) ||
+      (startupTableCheck?.englishUpdateAvailable && !versions?.englishPinned),
   );
 
   useEffect(() => {
@@ -407,13 +408,14 @@ export function App() {
               }
 
               if (tableSettled.status === 'fulfilled') {
-                const { check } = tableSettled.value;
+                const { check, manifestUrl } = tableSettled.value;
                 setStartupTableCheck(check);
-                if (check.cantoneseUpdateAvailable) {
+                setStartupManifestUrl(manifestUrl);
+                if (check.cantoneseUpdateAvailable && !res.versions.cantonesePinned) {
                   nextZhVersion = check.latestCantoneseVersion;
                   avail.push(`點心粵語字庫 v${check.latestCantoneseVersion}`);
                 }
-                if (check.englishUpdateAvailable) {
+                if (check.englishUpdateAvailable && !res.versions.englishPinned) {
                   nextEnVersion = check.latestEnglishVersion;
                   avail.push(`官方 liblouis 英文點字表 v${check.latestEnglishVersion}`);
                 }
@@ -3038,12 +3040,16 @@ export function App() {
         <UpdatesModal
           versions={versions}
           liblouisWasmVersion={liblouisWasmVersion}
+          mathCatVersion={mathCatVersion}
           initialTableCheck={startupTableCheck}
+          initialManifestUrl={startupManifestUrl}
           initialAppUpdate={startupAppUpdate}
           onCheckTables={async () => {
-            const { check } = await checkForTableUpdates(versions);
-            setStartupTableCheck(check);
-            return check;
+            const currentVersions = engineService.getVersions() ?? versions;
+            const res = await checkForTableUpdates(currentVersions);
+            setStartupTableCheck(res.check);
+            setStartupManifestUrl(res.manifestUrl);
+            return res;
           }}
           onAppUpdateChecked={setStartupAppUpdate}
           onApplyTableUpdate={async (kind) => {
@@ -3067,11 +3073,54 @@ export function App() {
                 : `已更新官方 liblouis 英文點字表至 v${res.version}`,
             );
           }}
+          onSwitchTableToArchive={async (kind, entry, manifestUrl, pin) => {
+            const res = await engineService.switchTableToArchive(kind, entry, manifestUrl, pin);
+            setVersions(res.versions);
+            setDictEntryCount(engineService.dict.getStats().entryCount);
+            announce(
+              kind === 'cantonese'
+                ? `已將點心粵語字庫切換至 v${res.version}${pin ? '並固定此版本' : ''}`
+                : `已將官方 liblouis 英文點字表切換至 v${res.version}${pin ? '並固定此版本' : ''}`,
+            );
+          }}
+          onSwitchTableToBundled={async (kind, pin) => {
+            const res = await engineService.switchTableToBundled(kind, pin);
+            setVersions(res.versions);
+            setDictEntryCount(engineService.dict.getStats().entryCount);
+            announce(
+              kind === 'cantonese'
+                ? `已將點心粵語字庫切換至隨程式內建版本 v${res.version}`
+                : `已將官方 liblouis 英文點字表切換至隨程式內建版本 v${res.version}`,
+            );
+          }}
+          onRollbackTableToPrevious={async (kind) => {
+            const res = await engineService.rollbackTableToPrevious(kind);
+            setVersions(res.versions);
+            setDictEntryCount(engineService.dict.getStats().entryCount);
+            announce(
+              kind === 'cantonese'
+                ? `已將點心粵語字庫退回上一版本 v${res.version}`
+                : `已將官方 liblouis 英文點字表退回上一版本 v${res.version}`,
+            );
+          }}
+          onToggleTablePin={(kind, pinned) => {
+            const nextVersions = engineService.setTableVersionPinned(kind, pinned);
+            setVersions(nextVersions);
+            announce(
+              kind === 'cantonese'
+                ? pinned
+                  ? '已固定目前粵語字庫版本'
+                  : '已取消固定粵語字庫版本'
+                : pinned
+                  ? '已固定目前英文點字表版本'
+                  : '已取消固定英文點字表版本',
+            );
+          }}
           onRollbackTables={async () => {
             const restored = await engineService.rollbackToBundledTables();
             setVersions(restored);
             setDictEntryCount(engineService.dict.getStats().entryCount);
-            announce('已還原至隨程式內建字表');
+            announce('已將中英文點字表全部還原至隨程式內建版本');
           }}
           onClose={() => {
             setActiveDialog(null);

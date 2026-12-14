@@ -19,6 +19,7 @@ import {
   importBrf,
   importBrt,
   isValidBrailleInputChar,
+  listAvailableTableVersions,
   translateCantoneseSegment,
   unicodeBrailleToAscii,
   verifySha256,
@@ -183,6 +184,24 @@ describe('File Codecs (.bxb, .brt, .brf, .txt, .docx, .rtf), Zero-Split Formatte
 
     expect(await verifySha256(cantoBytes, manifest.cantonese.sha256)).toBe(true);
     expect(await verifySha256(enBytes, manifest.english.sha256)).toBe(true);
+
+    const cantoVersions = listAvailableTableVersions({
+      ...manifest.cantonese,
+      history: [
+        ...(manifest.cantonese.history ?? []),
+        {
+          version: '6.9.0',
+          url: 'tables/archive/dimsum_dict-6.9.0.tsv.gz',
+          sizeBytes: 100,
+          sha256: 'a'.repeat(64),
+          notes: 'old',
+        },
+      ],
+    });
+    expect(cantoVersions[0]!.version).toBe(manifest.cantonese.version);
+    expect(cantoVersions.some((v) => v.version === '6.9.0')).toBe(true);
+    expect(manifest.cantonese.history?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(manifest.english.history?.length ?? 0).toBeGreaterThanOrEqual(1);
   });
 
   it('filters out Chinese, full-width, Bopomofo, and emoji characters from Braille editor input', () => {

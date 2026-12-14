@@ -30,14 +30,20 @@ import {
   type MathCatModuleFactory,
   type Paragraph,
   type ReverseCandidate,
+  type TableArchiveEntry,
 } from '@dimsum/core';
 import {
   checkForTableUpdates,
   downloadAndStoreTable,
+  installTableArchiveEntry,
   loadInitialTables,
   resetToBundledTables,
   resolveLocalAssetUrl,
+  rollbackSingleTableToBundled,
+  rollbackSingleTableToPrevious,
+  setTablePinned,
   type InstalledTableVersions,
+  type TableKind,
 } from './tableStore';
 import { isTauriDesktop } from './platform';
 
@@ -146,33 +152,35 @@ export class BrailleEngineService {
     };
   }
 
-  /** Web-only automatic background update for both Cantonese dict & official English liblouis tables. */
+  /** Web-only automatic background update for unpinned Cantonese dict & official English liblouis tables. */
   async autoUpdateTablesForWeb(): Promise<string[]> {
     if (!this.installedVersions) return [];
     const updatedNames: string[] = [];
     const { check, manifestUrl } = await checkForTableUpdates(this.installedVersions);
 
-    if (check.cantoneseUpdateAvailable) {
-      const res = await downloadAndStoreTable('cantonese', check.remoteManifest, manifestUrl);
+    if (check.cantoneseUpdateAvailable && !this.installedVersions.cantonesePinned) {
+      const res = await downloadAndStoreTable('cantonese', check.remoteManifest, manifestUrl, {
+        current: this.installedVersions,
+        pin: false,
+      });
       this.dict.loadFromBytes(res.bytes);
       this.installedVersions = {
         ...this.installedVersions,
-        cantoneseVersion: res.version,
-        cantoneseSha256: res.sha256,
-        cantoneseSource: 'cached',
+        ...res.metaPatch,
         lastCheckedAt: new Date().toISOString(),
       };
       updatedNames.push(`點心粵語字庫 v${res.version}`);
     }
 
-    if (check.englishUpdateAvailable) {
-      const res = await downloadAndStoreTable('english', check.remoteManifest, manifestUrl);
+    if (check.englishUpdateAvailable && !this.installedVersions.englishPinned) {
+      const res = await downloadAndStoreTable('english', check.remoteManifest, manifestUrl, {
+        current: this.installedVersions,
+        pin: false,
+      });
       this.louis.mountTablesFromBytes(res.bytes);
       this.installedVersions = {
         ...this.installedVersions,
-        englishVersion: res.version,
-        englishSha256: res.sha256,
-        englishSource: 'cached',
+        ...res.metaPatch,
         lastCheckedAt: new Date().toISOString(),
       };
       updatedNames.push(`官方 liblouis 英文點字表 v${res.version}`);
@@ -181,9 +189,9 @@ export class BrailleEngineService {
     return updatedNames;
   }
 
-  /** Apply a user-selected table update (Desktop opt-in or manual Web refresh). */
+  /** Apply a user-selected update to latest remote version (unpins that table). */
   async applyTableUpdate(
-    kind: 'cantonese' | 'english',
+    kind: TableKind,
     manifestUrl?: string,
   ): Promise<{ version: string; versions: InstalledTableVersions }> {
     if (!this.installedVersions) throw new Error('引擎尚未初始化');
@@ -191,29 +199,103 @@ export class BrailleEngineService {
       this.installedVersions,
       manifestUrl,
     );
-    const res = await downloadAndStoreTable(kind, check.remoteManifest, resolvedUrl);
+    const res = await downloadAndStoreTable(kind, check.remoteManifest, resolvedUrl, {
+      current: this.installedVersions,
+      pin: false,
+    });
 
     if (kind === 'cantonese') {
       this.dict.loadFromBytes(res.bytes);
-      this.installedVersions = {
-        ...this.installedVersions,
-        cantoneseVersion: res.version,
-        cantoneseSha256: res.sha256,
-        cantoneseSource: 'cached',
-      };
     } else {
       this.louis.mountTablesFromBytes(res.bytes);
-      this.installedVersions = {
-        ...this.installedVersions,
-        englishVersion: res.version,
-        englishSha256: res.sha256,
-        englishSource: 'cached',
-      };
     }
+    this.installedVersions = {
+      ...this.installedVersions,
+      ...res.metaPatch,
+    };
     return { version: res.version, versions: this.installedVersions };
   }
 
-  /** Roll back to bundled tables (preserving personal custom dictionary). */
+  /** Switch a single table (`cantonese` or `english`) to a specific archived version from manifest. */
+  async switchTableToArchive(
+    kind: TableKind,
+    entry: TableArchiveEntry,
+    manifestUrl: string,
+    pin = true,
+  ): Promise<{ version: string; versions: InstalledTableVersions }> {
+    if (!this.installedVersions) throw new Error('引擎尚未初始化');
+    const res = await installTableArchiveEntry(kind, entry, manifestUrl, {
+      current: this.installedVersions,
+      pin,
+    });
+    if (kind === 'cantonese') {
+      this.dict.loadFromBytes(res.bytes);
+    } else {
+      this.louis.mountTablesFromBytes(res.bytes);
+    }
+    this.installedVersions = {
+      ...this.installedVersions,
+      ...res.metaPatch,
+    };
+    return { version: res.version, versions: this.installedVersions };
+  }
+
+  /** Switch a single table (`cantonese` or `english`) back to its bundled version without affecting the other. */
+  async switchTableToBundled(
+    kind: TableKind,
+    pin = true,
+  ): Promise<{ version: string; versions: InstalledTableVersions }> {
+    if (!this.installedVersions) throw new Error('引擎尚未初始化');
+    const res = await rollbackSingleTableToBundled(kind, {
+      current: this.installedVersions,
+      pin,
+    });
+    if (kind === 'cantonese') {
+      this.dict.loadFromBytes(res.bytes);
+    } else {
+      this.louis.mountTablesFromBytes(res.bytes);
+    }
+    this.installedVersions = {
+      ...this.installedVersions,
+      ...res.metaPatch,
+    };
+    const version =
+      kind === 'cantonese'
+        ? this.installedVersions.cantoneseVersion
+        : this.installedVersions.englishVersion;
+    return { version, versions: this.installedVersions };
+  }
+
+  /** Roll back a single table (`cantonese` or `english`) to its offline local previous backup. */
+  async rollbackTableToPrevious(
+    kind: TableKind,
+  ): Promise<{ version: string; versions: InstalledTableVersions }> {
+    if (!this.installedVersions) throw new Error('引擎尚未初始化');
+    const res = await rollbackSingleTableToPrevious(kind, this.installedVersions, { pin: true });
+    if (kind === 'cantonese') {
+      this.dict.loadFromBytes(res.bytes);
+    } else {
+      this.louis.mountTablesFromBytes(res.bytes);
+    }
+    this.installedVersions = {
+      ...this.installedVersions,
+      ...res.metaPatch,
+    };
+    return { version: res.restoredVersion, versions: this.installedVersions };
+  }
+
+  /** Toggle version pinning for a single table (pauses Web auto-update / Desktop startup prompts for that table). */
+  setTableVersionPinned(kind: TableKind, pinned: boolean): InstalledTableVersions {
+    if (!this.installedVersions) throw new Error('引擎尚未初始化');
+    const patch = setTablePinned(kind, pinned);
+    this.installedVersions = {
+      ...this.installedVersions,
+      ...patch,
+    };
+    return this.installedVersions;
+  }
+
+  /** Roll back BOTH tables to bundled versions and clear all caches & pins (preserving personal custom dictionary). */
   async rollbackToBundledTables(): Promise<InstalledTableVersions> {
     await resetToBundledTables();
     const { cantoneseBytes, englishBytes, versions } = await loadInitialTables();

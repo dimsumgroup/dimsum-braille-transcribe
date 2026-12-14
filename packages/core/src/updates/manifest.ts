@@ -7,6 +7,15 @@
  *  3. Desktop Application Binary (Windows/macOS via Tauri updater) — Desktop user opt-in only.
  */
 
+export interface TableArchiveEntry {
+  version: string;
+  url: string;
+  sizeBytes: number;
+  sha256: string;
+  notes: string;
+  releasedAt?: string;
+}
+
 export interface CantoneseTableManifestEntry {
   id: string;
   name: string;
@@ -19,6 +28,7 @@ export interface CantoneseTableManifestEntry {
   url: string;
   sizeBytes: number;
   sha256: string;
+  history?: TableArchiveEntry[];
 }
 
 export interface EnglishTableManifestEntry {
@@ -36,6 +46,7 @@ export interface EnglishTableManifestEntry {
   wasmSha256: string;
   license: string;
   upstream: string;
+  history?: TableArchiveEntry[];
 }
 
 export interface MathEngineManifestEntry {
@@ -134,6 +145,30 @@ export async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
 export async function verifySha256(bytes: Uint8Array, expectedHex: string): Promise<boolean> {
   const actual = await computeSha256Hex(bytes);
   return actual.toLowerCase() === expectedHex.trim().toLowerCase();
+}
+
+/**
+ * Return all downloadable versions (latest + archived history) for a Cantonese or English manifest entry,
+ * deduplicated by version and sorted newest-first.
+ */
+export function listAvailableTableVersions(
+  entry: CantoneseTableManifestEntry | EnglishTableManifestEntry,
+): TableArchiveEntry[] {
+  const byVersion = new Map<string, TableArchiveEntry>();
+  byVersion.set(entry.version, {
+    version: entry.version,
+    url: entry.url,
+    sizeBytes: entry.sizeBytes,
+    sha256: entry.sha256,
+    notes: entry.notes,
+  });
+  for (const item of entry.history ?? []) {
+    if (!item || !item.version || !item.url || !item.sha256) continue;
+    if (!byVersion.has(item.version)) {
+      byVersion.set(item.version, item);
+    }
+  }
+  return Array.from(byVersion.values()).sort((a, b) => compareVersions(b.version, a.version));
 }
 
 /** Evaluate whether Cantonese and/or English table updates are available. */

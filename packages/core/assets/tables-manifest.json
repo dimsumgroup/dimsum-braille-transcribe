@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-13T17:08:35Z",
+  "generatedAt": "2026-12-14T04:26:09Z",
   "cantonese": {
     "id": "dimsum-cantonese-braille",
     "name": "點心粵語點字字庫",
@@ -12,7 +12,17 @@
     "uniqueMultiCharWords": 210588,
     "url": "tables/dimsum_dict.tsv.gz",
     "sizeBytes": 1899474,
-    "sha256": "a863dbd0a94628ded5d6c107ac09985dd8b0a7d7f4f9c473d5f99db937e50fad"
+    "sha256": "a863dbd0a94628ded5d6c107ac09985dd8b0a7d7f4f9c473d5f99db937e50fad",
+    "history": [
+      {
+        "version": "7.0.1",
+        "url": "tables/archive/dimsum_dict-7.0.1.tsv.gz",
+        "sizeBytes": 1899474,
+        "sha256": "a863dbd0a94628ded5d6c107ac09985dd8b0a7d7f4f9c473d5f99db937e50fad",
+        "notes": "2026-11-21 新增粵語用字，新增香港地名，新增常用字，刪除錯字",
+        "releasedAt": "2026-12-14T04:26:09Z"
+      }
+    ]
   },
   "english": {
     "id": "liblouis-english-tables",
@@ -49,7 +59,17 @@
     "wasmUrl": "liblouis/liblouis.wasm",
     "wasmSha256": "8fecf4fa08858bfaf6ca7b44a82ae3f329792b598e419e42cf5618fbbf6acea0",
     "license": "LGPL-2.1-or-later",
-    "upstream": "https://github.com/liblouis/liblouis/releases/tag/v3.40.0"
+    "upstream": "https://github.com/liblouis/liblouis/releases/tag/v3.40.0",
+    "history": [
+      {
+        "version": "3.40.0",
+        "url": "tables/archive/english-tables-3.40.0.json.gz",
+        "sizeBytes": 69826,
+        "sha256": "26bc238bc3a504d902303eecd38f88a3224ca47464e76989b95e2aa1204e782d",
+        "notes": "Official liblouis v3.40.0 English (UEB/US G1/G2, Comp6/8) tables",
+        "releasedAt": "2026-12-10T03:28:35Z"
+      }
+    ]
   },
   "math": {
     "id": "mathcat-ueb-math",

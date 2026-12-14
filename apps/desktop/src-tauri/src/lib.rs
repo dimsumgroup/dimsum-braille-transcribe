@@ -281,6 +281,15 @@ fn write_cached_table(
 }
 
 #[tauri::command]
+fn reset_cached_table(app: AppHandle, key: String, keep_backup: Option<bool>) -> Result<(), String> {
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("無法取得應用程式資料目錄：{}", e))?;
+    storage::reset_single_cached_table_in(&base, &key, keep_backup.unwrap_or(true))
+}
+
+#[tauri::command]
 fn reset_cached_tables(app: AppHandle) -> Result<(), String> {
     let base = app
         .path()
@@ -377,6 +386,7 @@ pub fn run() {
             print_raw_braille,
             read_cached_table,
             write_cached_table,
+            reset_cached_table,
             reset_cached_tables,
             check_app_update,
             install_app_update,

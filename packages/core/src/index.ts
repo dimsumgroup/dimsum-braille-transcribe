@@ -26,6 +26,7 @@ export * from './translator/mixedTranslator.js';
 
 // Document model & zero-split Braille formatter
 export * from './document/formatter.js';
+export * from './document/insert.js';
 export * from './document/model.js';
 
 // File codecs (.bxb read/write, .brt import-only, .brf, .txt, .docx, .rtf)

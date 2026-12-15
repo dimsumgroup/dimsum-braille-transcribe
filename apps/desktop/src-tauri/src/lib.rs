@@ -115,6 +115,64 @@ async fn open_document_file(app: AppHandle) -> Result<Option<OpenedFilePayload>,
 }
 
 #[tauri::command]
+async fn open_insert_file(app: tauri::AppHandle) -> Result<Option<OpenedFilePayload>, String> {
+    let mut builder = app
+        .dialog()
+        .file()
+        .set_title("選擇要插入的點字或文字檔案")
+        .add_filter(
+            "可插入的檔案（不含 .brt）",
+            &[
+                "bxb", "docx", "rtf", "tex", "md", "markdown", "brf", "brl", "txt",
+            ],
+        )
+        .add_filter("點心點譯專案檔 (*.bxb)", &["bxb"])
+        .add_filter(
+            "文字與文件 (*.docx;*.rtf;*.tex;*.md;*.markdown;*.txt)",
+            &["docx", "rtf", "tex", "md", "markdown", "txt"],
+        )
+        .add_filter("點字檔案 (*.brf;*.brl)", &["brf", "brl"]);
+
+    if let Some(win) = app.get_webview_window("main") {
+        builder = builder.set_parent(&win);
+    }
+
+    let (tx, rx) = mpsc::channel();
+    builder.pick_file(move |picked| {
+        let _ = tx.send(picked);
+    });
+
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| format!("開啟插入檔案對話框失敗：{}", e))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+
+    let path = file_path_to_pathbuf(file_path)?;
+    let data = tauri::async_runtime::spawn_blocking({
+        let p = path.clone();
+        move || fs::read(&p)
+    })
+    .await
+    .map_err(|e| format!("讀取檔案執行緒錯誤：{}", e))?
+    .map_err(|e| format!("讀取檔案失敗：{}", e))?;
+
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("document")
+        .to_string();
+
+    Ok(Some(OpenedFilePayload {
+        name,
+        path: path.to_string_lossy().into_owned(),
+        data,
+    }))
+}
+
+#[tauri::command]
 fn take_startup_file(state: State<'_, StartupFileState>) -> Result<Option<OpenedFilePayload>, String> {
     let mut guard = state
         .pending_path
@@ -377,6 +435,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             open_document_file,
+            open_insert_file,
             take_startup_file,
             save_binary_file,
             write_binary_path,

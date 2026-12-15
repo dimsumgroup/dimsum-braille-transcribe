@@ -52,6 +52,12 @@ pub fn build_native_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R
             "開啟檔案 (.bxb / .brt / .brf / .docx / .rtf / .tex / .md / .txt)…",
             Some("CmdOrCtrl+O"),
         )?)
+        .item(&m(
+            app,
+            "file:insert",
+            "插入檔案 (.bxb / .docx / .rtf / .tex / .md / .brf / .brl / .txt)…",
+            Some("CmdOrCtrl+I"),
+        )?)
         .separator()
         .item(&m(app, "file:save", "儲存 .bxb 專案檔", Some("CmdOrCtrl+S"))?)
         .item(&m(

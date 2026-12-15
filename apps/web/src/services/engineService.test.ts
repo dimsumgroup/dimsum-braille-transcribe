@@ -134,3 +134,74 @@ describe('BrailleEngineService.importFileBytes', () => {
     expect(res.doc.paragraphs[0]!.phrases.map((p) => p.text).join('')).toBe('Hello world');
   });
 });
+
+describe('BrailleEngineService.parseFileForInsert', () => {
+  it('rejects .brt files with a clear Chinese error message', () => {
+    const service = createStubbedService();
+    const brtBytes = new TextEncoder().encode('<brt><paragraph/></brt>');
+    expect(() => service.parseFileForInsert(brtBytes, 'legacy.brt', 'C', 'ueb-g2', false)).toThrow(
+      /不支援 \.brt/,
+    );
+  });
+
+  it('parses .txt, plain/math .docx, and .bxb without wiping the active host document custom dictionary', async () => {
+    const { createEmptyDocument, encodeBxb } = await import('@dimsum/core');
+    const service = createStubbedService();
+    const setDocDictSpy = vi.spyOn(service, 'setDocumentCustomDict');
+
+    // 1. Plain txt does NOT touch host document custom dict
+    const txtRes = service.parseFileForInsert(
+      new TextEncoder().encode('第一行\n第二行'),
+      '補充.txt',
+      'C',
+      'ueb-g2',
+      true,
+    );
+    expect(setDocDictSpy).not.toHaveBeenCalled();
+    expect(txtRes.paragraphs).toHaveLength(2);
+    expect(txtRes.enableMathExamMode).toBe(false);
+
+    // 2. Plain docx sets enableMathExamMode: false (caller preserves host mathExamMode if already true)
+    const plainDocx = createStoredZipDocx(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body><w:p><w:r><w:t>試卷封面</w:t></w:r></w:p></w:body>
+</w:document>`,
+    );
+    const plainRes = service.parseFileForInsert(plainDocx, '封面.docx', 'C', 'ueb-g2', true);
+    expect(plainRes.enableMathExamMode).toBe(false);
+    expect(plainRes.paragraphs).toHaveLength(1);
+    expect(setDocDictSpy).not.toHaveBeenCalled();
+
+    // 3. Math docx requests enabling mathExamMode
+    const mathDocx = createStoredZipDocx(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+  <w:body>
+    <w:p><m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath></w:p>
+  </w:body>
+</w:document>`,
+    );
+    const mathRes = service.parseFileForInsert(mathDocx, '乙部.docx', 'C', 'ueb-g2', false);
+    expect(mathRes.enableMathExamMode).toBe(true);
+    expect(mathRes.summary).toContain('方程式');
+
+    // 4. .bxb preserves locked phrases & returns customDict without clobbering engine state
+    const srcDoc = createEmptyDocument('來源專案');
+    srcDoc.metadata.mathExamMode = true;
+    srcDoc.customDict = [{ word: '點心詞', braille: 't6 s_' }];
+    srcDoc.paragraphs = [
+      {
+        id: 'p_src',
+        align: 'center',
+        phrases: [{ id: 'ph_src', text: '點心', braille: '⠞⠖⠎⠸', mode: 'C', locked: true }],
+      },
+    ];
+    const bxbRes = service.parseFileForInsert(encodeBxb(srcDoc), '附錄.bxb', 'C', 'ueb-g2', false);
+    expect(bxbRes.paragraphs[0]!.phrases[0]!.locked).toBe(true);
+    expect(bxbRes.customDict).toEqual([{ word: '點心詞', braille: 't6 s_' }]);
+    expect(bxbRes.enableMathExamMode).toBe(true);
+    expect(setDocDictSpy).not.toHaveBeenCalled();
+  });
+});

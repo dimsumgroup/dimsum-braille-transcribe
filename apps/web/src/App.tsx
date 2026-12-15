@@ -11,6 +11,7 @@ import {
   BRAILLE_MODES,
   BXB_MIME_TYPE,
   asciiToUnicodeBraille,
+  computeCursorInsertPlan,
   createEmptyDocument,
   documentToBrailleText,
   documentToPrintText,
@@ -20,6 +21,8 @@ import {
   exportPlainText,
   filterValidBrailleInput,
   formatDocument,
+  insertDocumentParagraphs,
+  isDocumentSingleEmptyParagraph,
   nextId,
   ommlXmlToMath,
   unicodeBrailleToAscii,
@@ -27,8 +30,10 @@ import {
   type BrailleExportFormat,
   type BrailleMode,
   type BxbDocument,
+  type CursorInsertContext,
   type CustomDictEntry,
   type EnglishBrailleMode,
+  type InsertFilePosition,
   type PageLayout,
   type Paragraph,
   type ParagraphAlign,
@@ -41,6 +46,7 @@ import {
   FindReplaceModal,
   GoToModal,
   HelpModal,
+  InsertFileModal,
   LayoutModal,
   ManualTranslateModal,
   MathSymbolModal,
@@ -66,8 +72,10 @@ import {
   isMacPlatform,
   isTauriDesktop,
   openDesktopFileDialog,
+  openDesktopInsertFileDialog,
   openDesktopNativeMenu,
   openExternalUrl,
+  pickWebInsertFile,
   pickWebOpenFile,
   pickWebSaveFileHandle,
   saveBytesFile,
@@ -117,6 +125,7 @@ type ActiveDialog =
   | 'replace'
   | 'goto'
   | 'layout'
+  | 'insertFile'
   | 'exportBraille'
   | 'print'
   | 'updates'
@@ -270,6 +279,14 @@ export function App() {
   const [startupAppUpdate, setStartupAppUpdate] = useState<DesktopAppUpdateInfo | null>(null);
   const [pendingUpdateSignature, setPendingUpdateSignature] = useState('');
   const [brailleExportPrefs, setBrailleExportPrefs] = useState(loadBrailleExportPrefs);
+  const [pendingInsertFile, setPendingInsertFile] = useState<{
+    filename: string;
+    paragraphs: Paragraph[];
+    customDict: CustomDictEntry[];
+    enableMathExamMode: boolean;
+    summary: string;
+    cursor: CursorInsertContext;
+  } | null>(null);
 
   // ARIA live announcer state
   const [liveMessage, setLiveMessage] = useState('');
@@ -279,6 +296,8 @@ export function App() {
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const brailleAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const insertFileInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingInsertCursorRef = useRef<CursorInsertContext>({ paraIdx: 0, atLineStart: true });
   const isFileDialogOpenRef = useRef(false);
   const hasUserInteractedRef = useRef(false);
   const activeDialogRef = useRef<ActiveDialog>(null);
@@ -1081,6 +1100,145 @@ export function App() {
     [loadImportedBytes],
   );
 
+  const captureCursorInsertContext = useCallback((): CursorInsertContext => {
+    const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+    if (el) {
+      const pos = getLineAndCol(el.value, el.selectionStart ?? 0);
+      return { paraIdx: pos.paraIdx, atLineStart: pos.colOffset === 0 };
+    }
+    return { paraIdx: activeParaIdx, atLineStart: activeColOffset === 0 };
+  }, [activePane, activeParaIdx, activeColOffset]);
+
+  const stageInsertFileBytes = useCallback(
+    (bytes: Uint8Array, filename: string, cursor: CursorInsertContext) => {
+      try {
+        const parsed = engineService.parseFileForInsert(
+          bytes,
+          filename,
+          brailleMode,
+          englishSubMode,
+          mathExamMode,
+        );
+        setPendingInsertFile({
+          ...parsed,
+          cursor,
+        });
+        setActiveDialog('insertFile');
+        announce(`已讀取 ${parsed.filename}，請選擇插入位置後按確認插入`);
+      } catch (err) {
+        const msg = `插入檔案失敗：${err instanceof Error ? err.message : String(err)}`;
+        window.alert(msg);
+        announce(msg);
+      }
+    },
+    [brailleMode, englishSubMode, mathExamMode, announce],
+  );
+
+  const handleInsertFile = useCallback(async () => {
+    if (!engineReady) {
+      announce('點字引擎載入中，請稍候再插入檔案');
+      return;
+    }
+    if (isFileDialogOpenRef.current) return;
+    const cursor = captureCursorInsertContext();
+    pendingInsertCursorRef.current = cursor;
+    isFileDialogOpenRef.current = true;
+    try {
+      if (desktop) {
+        const picked = await openDesktopInsertFileDialog();
+        if (picked) {
+          stageInsertFileBytes(picked.bytes, picked.name, cursor);
+        }
+        return;
+      }
+
+      const webPicked = await pickWebInsertFile();
+      if (webPicked.status === 'picked') {
+        stageInsertFileBytes(webPicked.bytes, webPicked.name, cursor);
+        return;
+      }
+      if (webPicked.status === 'cancelled') {
+        return;
+      }
+
+      insertFileInputRef.current?.click();
+    } catch (err) {
+      announce(`插入檔案失敗：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      isFileDialogOpenRef.current = false;
+      requestAnimationFrame(() => {
+        if (!document.querySelector('[role="dialog"]')) {
+          const el = activePane === 'braille' ? brailleAreaRef.current : textAreaRef.current;
+          el?.focus();
+        }
+      });
+    }
+  }, [engineReady, desktop, captureCursorInsertContext, stageInsertFileBytes, activePane, announce]);
+
+  const handleWebInsertFileInput = useCallback(
+    async (e: ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      stageInsertFileBytes(bytes, file.name, pendingInsertCursorRef.current);
+    },
+    [stageInsertFileBytes],
+  );
+
+  const handleConfirmInsertFile = useCallback(
+    (opts: { position: InsertFilePosition; pageBreakBefore: boolean }) => {
+      if (!pendingInsertFile) return;
+      const item = pendingInsertFile;
+      clearEditorDrafts();
+
+      let resultMeta: { insertedStartIdx: number; insertedCount: number; locationLabel: string } | null = null;
+      let mergedCustomDict: CustomDictEntry[] | null = null;
+      const willTurnOnMath = item.enableMathExamMode && !mathExamMode;
+
+      commitDocument((prev) => {
+        const res = insertDocumentParagraphs(prev, item.paragraphs, {
+          position: opts.position,
+          cursor: item.cursor,
+          pageBreakBefore: opts.pageBreakBefore,
+          customDict: item.customDict,
+          enableMathExamMode: item.enableMathExamMode,
+        });
+        resultMeta = {
+          insertedStartIdx: res.insertedStartIdx,
+          insertedCount: res.insertedCount,
+          locationLabel: res.locationLabel,
+        };
+        mergedCustomDict = res.doc.customDict;
+        return res.doc;
+      });
+
+      if (mergedCustomDict) {
+        engineService.setDocumentCustomDict(mergedCustomDict);
+      }
+      if (willTurnOnMath) {
+        setMathExamMode(true);
+      }
+      if (resultMeta) {
+        const meta = resultMeta as {
+          insertedStartIdx: number;
+          insertedCount: number;
+          locationLabel: string;
+        };
+        setActiveParaIdx(meta.insertedStartIdx);
+        setActivePhraseIdx(0);
+        const pageBreakNote = opts.pageBreakBefore && meta.insertedStartIdx > 0 ? '，已於插入首段前換頁' : '';
+        const mathNote = willTurnOnMath ? '，並已自動開啟數學試卷模式' : '';
+        announce(
+          `已於${meta.locationLabel}插入 ${item.filename}（共 ${meta.insertedCount} 段${pageBreakNote}${mathNote}），可按 ${modLabel}+Z 復原`,
+        );
+      }
+      setPendingInsertFile(null);
+      setActiveDialog(null);
+    },
+    [pendingInsertFile, mathExamMode, clearEditorDrafts, commitDocument, announce, modLabel],
+  );
+
   const handleDropFile = useCallback(
     async (e: DragEvent<HTMLDivElement>) => {
       e.preventDefault();
@@ -1781,6 +1939,9 @@ export function App() {
         } else if (keyLower === 'o') {
           e.preventDefault();
           void handleOpenFile();
+        } else if (keyLower === 'i' && !e.shiftKey) {
+          e.preventDefault();
+          void handleInsertFile();
         } else if (keyLower === 's') {
           e.preventDefault();
           void handleSaveBxb(e.shiftKey);
@@ -1871,6 +2032,7 @@ export function App() {
     switchBrailleMode,
     handleNewFile,
     handleOpenFile,
+    handleInsertFile,
     handleSaveBxb,
     setParagraphAlign,
     toggleParagraphPageBreak,
@@ -1893,6 +2055,12 @@ export function App() {
             label: '開啟舊檔 (.bxb / .brt / .brf / .docx / .rtf / .tex / .md / .txt)…',
             shortcut: `${modLabel}+O`,
             onSelect: () => void handleOpenFile(),
+          },
+          {
+            id: 'insert',
+            label: '插入檔案 (.bxb / .docx / .rtf / .tex / .md / .brf / .brl / .txt)…',
+            shortcut: `${modLabel}+I`,
+            onSelect: () => void handleInsertFile(),
           },
           { id: 'sep1', label: '', separator: true },
           {
@@ -2177,6 +2345,7 @@ export function App() {
       activePane,
       handleNewFile,
       handleOpenFile,
+      handleInsertFile,
       handleSaveBxb,
       handleExportBrf,
       handleExportPlainTxt,
@@ -2213,6 +2382,9 @@ export function App() {
           break;
         case 'file:open':
           void handleOpenFile();
+          break;
+        case 'file:insert':
+          void handleInsertFile();
           break;
         case 'file:save':
           void handleSaveBxb(false);
@@ -2397,6 +2569,7 @@ export function App() {
     desktop,
     handleNewFile,
     handleOpenFile,
+    handleInsertFile,
     handleSaveBxb,
     handleRequestClose,
     handleExportBrf,
@@ -2449,6 +2622,15 @@ export function App() {
         tabIndex={-1}
         onChange={(e) => void handleWebFileInput(e)}
       />
+      <input
+        ref={insertFileInputRef}
+        type="file"
+        accept=".bxb,.docx,.rtf,.tex,.md,.markdown,.brf,.brl,.txt"
+        className="sr-only"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => void handleWebInsertFileInput(e)}
+      />
 
       {/* ARIA Live Region for NVDA / JAWS / VoiceOver announcements */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -2495,6 +2677,14 @@ export function App() {
             </button>
             <button type="button" className="btn" onClick={() => void handleOpenFile()}>
               開啟檔案
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void handleInsertFile()}
+              title={`將其他檔案內容插入目前文件 (${modLabel}+I)`}
+            >
+              插入檔案
             </button>
             <button type="button" className="btn btn-primary" onClick={() => void handleSaveBxb(false)}>
               儲存 .bxb
@@ -3014,6 +3204,21 @@ export function App() {
             announce(`已套用新點字版面：每行 ${nextLayout.width} 格，每頁 ${nextLayout.height} 行`);
           }}
           onClose={() => setActiveDialog(null)}
+        />
+      )}
+
+      {activeDialog === 'insertFile' && pendingInsertFile && (
+        <InsertFileModal
+          filename={pendingInsertFile.filename}
+          summary={pendingInsertFile.summary}
+          cursorLocationLabel={computeCursorInsertPlan(doc, pendingInsertFile.cursor).label}
+          isTargetDocEmpty={isDocumentSingleEmptyParagraph(doc)}
+          willEnableMathExamMode={pendingInsertFile.enableMathExamMode && !mathExamMode}
+          onConfirm={handleConfirmInsertFile}
+          onClose={() => {
+            setPendingInsertFile(null);
+            setActiveDialog(null);
+          }}
         />
       )}
 

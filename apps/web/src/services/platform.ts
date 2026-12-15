@@ -395,6 +395,55 @@ export async function openDesktopFileDialog(): Promise<{
   return { name: res.name, path: res.path, bytes: new Uint8Array(res.data) };
 }
 
+/** Open a file for inserting into the current project via native Desktop dialog (excludes `.brt`). */
+export async function openDesktopInsertFileDialog(): Promise<{
+  name: string;
+  path: string;
+  bytes: Uint8Array;
+} | null> {
+  if (!isTauriDesktop()) return null;
+  const res = await tauriInvoke<{ name: string; path: string; data: number[] } | null>(
+    'open_insert_file',
+  );
+  if (!res) return null;
+  return { name: res.name, path: res.path, bytes: new Uint8Array(res.data) };
+}
+
+/** Pick a file for inserting into the current project on Web via File System Access API (excludes `.brt`). */
+export async function pickWebInsertFile(): Promise<
+  | { status: 'picked'; name: string; bytes: Uint8Array }
+  | { status: 'cancelled' }
+  | { status: 'unsupported' }
+> {
+  if (!supportsWebOpenFilePicker()) return { status: 'unsupported' };
+  const picker = (window as WebFilePickerWindow).showOpenFilePicker!;
+  try {
+    const [handle] = await picker({
+      multiple: false,
+      types: [
+        {
+          description: '可插入的檔案（不含 .brt）',
+          accept: {
+            'application/octet-stream': ['.bxb', '.docx'],
+            'text/plain': ['.brf', '.brl', '.txt', '.rtf', '.tex', '.md', '.markdown'],
+          },
+        },
+        {
+          description: '點心點譯專案檔 (.bxb)',
+          accept: { 'application/octet-stream': ['.bxb'] },
+        },
+      ],
+    });
+    if (!handle) return { status: 'cancelled' };
+    const file = await handle.getFile();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return { status: 'picked', name: file.name || handle.name, bytes };
+  } catch (err) {
+    if (isAbortError(err)) return { status: 'cancelled' };
+    return { status: 'unsupported' };
+  }
+}
+
 /** Check if Desktop app was launched via OS file association (double-clicking .bxb / .brt / .brf). */
 export async function takeDesktopStartupFile(): Promise<{
   name: string;

@@ -10,6 +10,7 @@ import {
   type BrailleExportFormat,
   type BxbDocument,
   type CustomDictEntry,
+  type InsertFilePosition,
   type PageLayout,
   type PhraseToken,
   type ReverseCandidate,
@@ -863,6 +864,130 @@ export function ExportBrailleModal({
   );
 }
 
+/* ==================== 5c. Insert External File into Current Project (Ctrl+I) ==================== */
+
+export interface InsertFileModalProps {
+  filename: string;
+  summary: string;
+  cursorLocationLabel: string;
+  isTargetDocEmpty: boolean;
+  willEnableMathExamMode: boolean;
+  onConfirm: (opts: { position: InsertFilePosition; pageBreakBefore: boolean }) => void;
+  onClose: () => void;
+}
+
+export function InsertFileModal({
+  filename,
+  summary,
+  cursorLocationLabel,
+  isTargetDocEmpty,
+  willEnableMathExamMode,
+  onConfirm,
+  onClose,
+}: InsertFileModalProps) {
+  const [position, setPosition] = useState<InsertFilePosition>('cursor');
+  const [pageBreakBefore, setPageBreakBefore] = useState(false);
+
+  const willBeAtDocStart = isTargetDocEmpty || position === 'start';
+
+  return (
+    <AccessibleModal
+      title="插入檔案至目前文件"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button type="submit" form="insert-file-form" className="btn btn-primary">
+            確認插入
+          </button>
+        </>
+      }
+    >
+      <form
+        id="insert-file-form"
+        style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onConfirm({
+            position,
+            pageBreakBefore: willBeAtDocStart ? false : pageBreakBefore,
+          });
+        }}
+      >
+        <div className="card-box" style={{ padding: '10px 12px' }}>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>已選擇檔案：{filename}</div>
+          <div className="hint-text" style={{ margin: 0 }}>
+            {summary}
+          </div>
+          {willEnableMathExamMode && (
+            <div className="hint-text" style={{ marginTop: 6, fontWeight: 600 }}>
+              偵測到數學算式或方程式，確認插入後將自動為本專案開啟「數學試卷（算式優先）」模式。
+            </div>
+          )}
+        </div>
+
+        <fieldset className="card-box export-fieldset" aria-describedby="insert-pos-hint">
+          <legend>插入位置</legend>
+          <div className="radio-group">
+            <label className="radio-option">
+              <input
+                type="radio"
+                name="insert-file-position"
+                value="cursor"
+                checked={position === 'cursor'}
+                onChange={() => setPosition('cursor')}
+              />
+              <span>目前游標位置（{cursorLocationLabel}）</span>
+            </label>
+            <label className="radio-option">
+              <input
+                type="radio"
+                name="insert-file-position"
+                value="start"
+                checked={position === 'start'}
+                onChange={() => setPosition('start')}
+              />
+              <span>文件最開頭（第 1 段之前）</span>
+            </label>
+            <label className="radio-option">
+              <input
+                type="radio"
+                name="insert-file-position"
+                value="end"
+                checked={position === 'end'}
+                onChange={() => setPosition('end')}
+              />
+              <span>文件最尾端（最後一段之後）</span>
+            </label>
+          </div>
+          <p id="insert-pos-hint" className="hint-text">
+            插入後會保留原專案檔名、40×26 版面設定與已校對的段落，並支援復原（Ctrl+Z / Cmd+Z）。
+          </p>
+        </fieldset>
+
+        <div className="card-box" style={{ padding: '10px 12px' }}>
+          <label className="checkbox-label" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input
+              type="checkbox"
+              checked={!willBeAtDocStart && pageBreakBefore}
+              disabled={willBeAtDocStart}
+              onChange={(e) => setPageBreakBefore(e.target.checked)}
+            />
+            <span>插入內容前自動換頁（於插入首段設定段前分頁）</span>
+          </label>
+          {willBeAtDocStart && (
+            <p className="hint-text" style={{ marginTop: 6, marginBottom: 0 }}>
+              將插入於文件最開頭，無須於內容前換頁。
+            </p>
+          )}
+        </div>
+      </form>
+    </AccessibleModal>
+  );
+}
+
 /* ==================== 6. Print Preview & Embosser RAW Print (Ctrl+P) ==================== */
 
 interface PrintPreviewModalProps {
@@ -1564,6 +1689,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
       title: '排版與檔案操作',
       rows: [
         [`${mod}+N / O / S`, '開新檔案 / 開啟舊檔 (.bxb/.brt/.brf/.brl/.txt/.docx/.rtf/.tex/.md) / 儲存 .bxb'],
+        [`${mod}+I`, '插入檔案至目前專案（支援 .bxb/.docx/.rtf/.tex/.md/.brf/.brl/.txt，不含 .brt）'],
         [`${mod}+Shift+S`, '另存新 .bxb 專案檔'],
         [`${mod}+P`, '列印預覽 / 點字打印機 RAW 直印 / 匯出格式化點字 (.brf)'],
         [`${mod}+L / E / R`, '段落靠左 / 置中 / 靠右對齊'],
@@ -1629,6 +1755,7 @@ export function HelpModal({ initialTab = 'guide', onOpenAbout, onClose }: HelpMo
       title: '6. 專案檔 .bxb 與多格式檔案匯入匯出',
       items: [
         '支援開啟 .bxb（本工具專案檔）、.brt 點字檔、Word (.docx，含 Word 方程式及 MathType 數學物件)、.rtf、LaTeX (.tex)、Markdown (.md，內含 LaTeX 算式)、點字檔 (.brf／.brl，相容 ASCII 點字碼與 Unicode 點字) 及純文字 (.txt，自動偵測 UTF-8 / UTF-16 / Big5-HKSCS)。',
+        `透過「檔案(F) → 插入檔案…」（${mod}+I）可將其他 .bxb、.docx、.rtf、.tex、.md、.brf、.brl 或 .txt 檔案內容直接合併至目前專案（不支援 .brt），可選擇插於目前游標位置、文件最開頭或最尾端，並可勾選「插入內容前自動換頁」，不覆蓋原有檔名與版面設定，且支援 ${mod}+Z 復原。`,
         '為保護原有檔案，開啟 .brt 等其他格式檔案後，按儲存一律會另存為 .bxb 專案檔，不會覆蓋或損壞原有檔案。',
         '透過「檔案(F)」選單可選擇「匯出點字檔…」（支援已排版 .brf、未排版 .brl，及 ASCII 大寫／小寫或 Unicode 點字編碼）或「匯出印刷字檔 (.txt)…」。',
       ],

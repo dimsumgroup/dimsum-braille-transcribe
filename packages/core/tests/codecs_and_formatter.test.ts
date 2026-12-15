@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   CantoneseDictionary,
   compareVersions,
+  computeCursorInsertPlan,
   createEmptyDocument,
   decodeBxb,
   decodeTextBytes,
@@ -18,6 +19,7 @@ import {
   formatDocument,
   importBrf,
   importBrt,
+  insertDocumentParagraphs,
   isValidBrailleInputChar,
   listAvailableTableVersions,
   translateCantoneseSegment,
@@ -372,5 +374,95 @@ describe('File Codecs (.bxb, .brt, .brf, .txt, .docx, .rtf), Zero-Split Formatte
     expect(brtDoc.layout.headerRight).toBe('');
     expect(brtDoc.paragraphs).toHaveLength(2);
     expect(brtDoc.paragraphs[0]!.phrases[0]!.text).toBe('a>b');
+  });
+
+  it('inserts external paragraphs cleanly at cursor (empty/start/after), document start/end, with optional page break and metadata preservation', () => {
+    const makePara = (id: string, text: string, locked = false) => ({
+      id,
+      align: 'left' as const,
+      phrases: text
+        ? [{ id: `${id}_ph`, text, braille: '⠁', mode: 'C' as const, locked }]
+        : [],
+    });
+
+    // 1. Empty document: replacing single empty paragraph leaves no stray blank line
+    const emptyDoc = createEmptyDocument('我的專案');
+    emptyDoc.layout.width = 32;
+    const incoming = [makePara('inc1', '甲部第一題', true), makePara('inc2', '甲部第二題')];
+
+    const fromEmpty = insertDocumentParagraphs(emptyDoc, incoming, {
+      position: 'cursor',
+      cursor: { paraIdx: 0, atLineStart: true },
+      pageBreakBefore: true,
+    });
+    expect(documentToPrintText(fromEmpty.doc)).toBe('甲部第一題\n甲部第二題');
+    expect(fromEmpty.doc.metadata.title).toBe('我的專案');
+    expect(fromEmpty.doc.layout.width).toBe(32);
+    expect(fromEmpty.doc.paragraphs[0]!.pageBreakBefore).toBeUndefined(); // index 0 ignores pageBreakBefore
+    expect(fromEmpty.doc.paragraphs[0]!.phrases[0]!.locked).toBe(true);
+    expect(fromEmpty.doc.paragraphs[0]!.id).not.toBe('inc1'); // fresh ID
+
+    // 2. Cursor inside/end of paragraph 0 -> inserts AFTER paragraph 0 (does not split)
+    const base = createEmptyDocument('期考試卷');
+    base.paragraphs = [makePara('p1', '第一段'), makePara('p2', ''), makePara('p3', '第三段')];
+    base.metadata.mathExamMode = true;
+    base.customDict = [{ word: '原有詞', braille: 'a' }];
+
+    expect(computeCursorInsertPlan(base, { paraIdx: 0, atLineStart: false })).toMatchObject({
+      insertIndex: 1,
+      replaceEmptyAt: null,
+      label: '第 1 段之後',
+    });
+    expect(computeCursorInsertPlan(base, { paraIdx: 0, atLineStart: true })).toMatchObject({
+      insertIndex: 0,
+      replaceEmptyAt: null,
+      label: '第 1 段之前',
+    });
+    expect(computeCursorInsertPlan(base, { paraIdx: 1, atLineStart: true })).toMatchObject({
+      insertIndex: 1,
+      replaceEmptyAt: 1,
+      label: '第 2 段空白行',
+    });
+
+    const afterFirst = insertDocumentParagraphs(base, [makePara('x1', '插入段')], {
+      position: 'cursor',
+      cursor: { paraIdx: 0, atLineStart: false },
+      pageBreakBefore: true,
+      enableMathExamMode: false, // must NOT disable existing mathExamMode: true
+      customDict: [
+        { word: '原有詞', braille: 'b' }, // must NOT overwrite existing target custom word
+        { word: '新增詞', braille: 'c' },
+      ],
+    });
+    expect(documentToPrintText(afterFirst.doc)).toBe('第一段\n插入段\n\n第三段');
+    expect(afterFirst.insertedStartIdx).toBe(1);
+    expect(afterFirst.doc.paragraphs[1]!.pageBreakBefore).toBe(true);
+    expect(afterFirst.doc.metadata.mathExamMode).toBe(true);
+    expect(afterFirst.doc.customDict).toEqual([
+      { word: '原有詞', braille: 'a' },
+      { word: '新增詞', braille: 'c' },
+    ]);
+
+    // 3. Cursor on empty middle paragraph -> replaces that empty line
+    const atEmptyLine = insertDocumentParagraphs(base, [makePara('y1', '填入空行')], {
+      position: 'cursor',
+      cursor: { paraIdx: 1, atLineStart: true },
+    });
+    expect(documentToPrintText(atEmptyLine.doc)).toBe('第一段\n填入空行\n第三段');
+
+    // 4. Document start & end
+    const atStart = insertDocumentParagraphs(base, [makePara('s1', '封面')], {
+      position: 'start',
+      cursor: { paraIdx: 2, atLineStart: false },
+    });
+    expect(documentToPrintText(atStart.doc)).toBe('封面\n第一段\n\n第三段');
+
+    const atEnd = insertDocumentParagraphs(base, [makePara('e1', '參考答案')], {
+      position: 'end',
+      cursor: { paraIdx: 0, atLineStart: true },
+      pageBreakBefore: true,
+    });
+    expect(documentToPrintText(atEnd.doc)).toBe('第一段\n\n第三段\n參考答案');
+    expect(atEnd.doc.paragraphs[3]!.pageBreakBefore).toBe(true);
   });
 });

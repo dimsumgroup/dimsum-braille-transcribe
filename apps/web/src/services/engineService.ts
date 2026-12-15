@@ -565,6 +565,184 @@ export class BrailleEngineService {
     };
   }
 
+  /**
+   * Parse an external file for inserting into the current `.bxb` project without mutating
+   * the active project's custom dictionary, title, layout, or turning off `mathExamMode`.
+   * Explicitly excludes `.brt` (use Open File to import `.brt` into a new `.bxb`).
+   */
+  parseFileForInsert(
+    bytes: Uint8Array,
+    filename: string,
+    mode: BrailleMode,
+    englishSubMode: EnglishBrailleMode,
+    currentMathExamMode = false,
+  ): {
+    filename: string;
+    paragraphs: Paragraph[];
+    customDict: CustomDictEntry[];
+    enableMathExamMode: boolean;
+    summary: string;
+  } {
+    const cleanName = filename.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? filename;
+    const dotIdx = cleanName.lastIndexOf('.');
+    const ext = dotIdx > 0 ? cleanName.slice(dotIdx + 1).toLowerCase() : '';
+
+    if (ext === 'brt') {
+      throw new Error('插入檔案不支援 .brt 格式；請改用「開啟檔案」載入 .brt 並另存為 .bxb。');
+    }
+
+    if (ext === 'bxb') {
+      const parsed = decodeBxb(bytes);
+      const lockedCount = parsed.paragraphs.reduce(
+        (acc, p) => acc + p.phrases.filter((ph) => ph.locked).length,
+        0,
+      );
+      const parts = [`共 ${parsed.paragraphs.length} 段`];
+      if (lockedCount > 0) parts.push(`保留 ${lockedCount} 個鎖定詞元`);
+      if (parsed.customDict.length > 0) parts.push(`併入 ${parsed.customDict.length} 條文件詞庫`);
+      return {
+        filename: cleanName,
+        paragraphs: parsed.paragraphs,
+        customDict: parsed.customDict,
+        enableMathExamMode: Boolean(parsed.metadata.mathExamMode),
+        summary: `點心專案檔（${parts.join('，')}）`,
+      };
+    }
+
+    if (ext === 'brf' || ext === 'brl') {
+      const rawDoc = importBrf(bytes, cleanName, mode, englishSubMode);
+      const paragraphs: Paragraph[] = rawDoc.paragraphs.map((p) => {
+        const lineBrl = p.phrases.map((ph) => ph.braille).join('');
+        if (!lineBrl.trim()) return p;
+        return {
+          ...p,
+          phrases: this.translator.translateParagraphReverse(lineBrl, { mode, englishSubMode }),
+        };
+      });
+      return {
+        filename: cleanName,
+        paragraphs,
+        customDict: [],
+        enableMathExamMode: false,
+        summary: `點字檔（共 ${paragraphs.length} 段，已完成反向轉譯）`,
+      };
+    }
+
+    if (ext === 'docx') {
+      const extracted = extractRichDocx(bytes);
+      const hasMath = extracted.mathCount > 0;
+      const isComputerMode = mode === 'comp6' || mode === 'comp8';
+      const hasCjkText = extracted.paragraphs.some((p) =>
+        /[\u3400-\u9fff\uf900-\ufaff]/.test(p.text),
+      );
+      const paragraphs: Paragraph[] = extracted.paragraphs.map((item) => ({
+        id: nextId('p'),
+        align: item.align,
+        pageBreakBefore: item.pageBreakBefore,
+        phrases: this.translator.translateRichParagraphForward(item.segments, {
+          mode,
+          englishSubMode,
+          mathExamMode: hasMath,
+        }),
+      }));
+      const equationTotal = extracted.ommlCount + extracted.mathtypeCount;
+      const detailParts: string[] = [`共 ${paragraphs.length} 段`];
+      if (!isComputerMode) {
+        if (equationTotal > 0) {
+          detailParts.push(`含 ${equationTotal} 條方程式（UEB 數學點字）`);
+        } else if (hasMath) {
+          detailParts.push('含數學格式（UEB 數學點字）');
+        }
+      } else if (hasMath || hasCjkText) {
+        detailParts.push('目前為電腦點字模式，如需轉譯中文與 UEB 數學請按 Alt+4／Option+4');
+      }
+      if (extracted.diagramCount > 0) {
+        detailParts.push(`另含 ${extracted.diagramCount} 幅圖片或圖形`);
+      }
+      return {
+        filename: cleanName,
+        paragraphs,
+        customDict: [],
+        enableMathExamMode: hasMath,
+        summary: `Word 文件（${detailParts.join('；')}）`,
+      };
+    }
+
+    if (ext === 'rtf') {
+      const imported = extractParagraphsFromRtf(bytes);
+      const paragraphs: Paragraph[] = imported.map((item) => ({
+        id: nextId('p'),
+        align: item.align,
+        pageBreakBefore: item.pageBreakBefore,
+        phrases: this.translator.translateParagraphForward(item.text, {
+          mode,
+          englishSubMode,
+          mathExamMode: currentMathExamMode,
+        }),
+      }));
+      return {
+        filename: cleanName,
+        paragraphs,
+        customDict: [],
+        enableMathExamMode: false,
+        summary: `RTF 文件（共 ${paragraphs.length} 段）`,
+      };
+    }
+
+    if (ext === 'tex' || ext === 'md' || ext === 'markdown') {
+      const kind = ext === 'tex' ? 'tex' : 'md';
+      const imported = importLatexDocument(bytes, kind);
+      const isComputerMode = mode === 'comp6' || mode === 'comp8';
+      const paragraphs: Paragraph[] = (imported.paragraphs.length > 0 ? imported.paragraphs : ['']).map(
+        (line) => ({
+          id: nextId('p'),
+          align: 'left',
+          phrases: this.translator.translateParagraphForward(line, {
+            mode,
+            englishSubMode,
+            mathExamMode: currentMathExamMode,
+          }),
+        }),
+      );
+      const label = kind === 'tex' ? 'LaTeX' : 'Markdown';
+      const mathSummary =
+        imported.mathCount > 0
+          ? isComputerMode
+            ? `；偵測到 ${imported.mathCount} 條 LaTeX 算式`
+            : `；含 ${imported.mathCount} 條 LaTeX 算式`
+          : '';
+      return {
+        filename: cleanName,
+        paragraphs,
+        customDict: [],
+        enableMathExamMode: false,
+        summary: `${label} 文件（共 ${paragraphs.length} 段${mathSummary}）`,
+      };
+    }
+
+    // Default: plain text (.txt) with UTF-8 / UTF-16 / Big5-HKSCS auto-detection
+    const decoded = decodeTextBytes(bytes);
+    const lines = decoded.text.split(/\r?\n/);
+    const paragraphs: Paragraph[] = lines.map((line) => ({
+      id: nextId('p'),
+      align: 'left',
+      phrases: decoded.isBraille
+        ? this.translator.translateParagraphReverse(line, { mode, englishSubMode })
+        : this.translator.translateParagraphForward(line, {
+            mode,
+            englishSubMode,
+            mathExamMode: currentMathExamMode,
+          }),
+    }));
+    return {
+      filename: cleanName,
+      paragraphs,
+      customDict: [],
+      enableMathExamMode: false,
+      summary: `純文字檔（共 ${paragraphs.length} 段，編碼 ${decoded.encoding.toUpperCase()}${decoded.isBraille ? '，點字反譯' : ''}）`,
+    };
+  }
+
   lookupHomophones(brailleSlice: string): ReverseCandidate[] {
     return lookupReverseCandidates(brailleSlice, this.dict, 20);
   }

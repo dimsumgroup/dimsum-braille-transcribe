@@ -870,6 +870,7 @@ export interface InsertFileModalProps {
   filename: string;
   summary: string;
   cursorLocationLabel: string;
+  cursorInsertIndex: number;
   isTargetDocEmpty: boolean;
   willEnableMathExamMode: boolean;
   onConfirm: (opts: { position: InsertFilePosition; pageBreakBefore: boolean }) => void;
@@ -880,6 +881,7 @@ export function InsertFileModal({
   filename,
   summary,
   cursorLocationLabel,
+  cursorInsertIndex,
   isTargetDocEmpty,
   willEnableMathExamMode,
   onConfirm,
@@ -888,7 +890,8 @@ export function InsertFileModal({
   const [position, setPosition] = useState<InsertFilePosition>('cursor');
   const [pageBreakBefore, setPageBreakBefore] = useState(false);
 
-  const willBeAtDocStart = isTargetDocEmpty || position === 'start';
+  const willBeAtDocStart =
+    isTargetDocEmpty || position === 'start' || (position === 'cursor' && cursorInsertIndex === 0);
 
   return (
     <AccessibleModal

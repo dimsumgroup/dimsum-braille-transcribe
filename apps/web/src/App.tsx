@@ -297,7 +297,7 @@ export function App() {
   const brailleAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const insertFileInputRef = useRef<HTMLInputElement | null>(null);
-  const pendingInsertCursorRef = useRef<CursorInsertContext>({ paraIdx: 0, atLineStart: true });
+  const pendingInsertCursorRef = useRef<CursorInsertContext | null>(null);
   const isFileDialogOpenRef = useRef(false);
   const hasUserInteractedRef = useRef(false);
   const activeDialogRef = useRef<ActiveDialog>(null);
@@ -1147,6 +1147,7 @@ export function App() {
       if (desktop) {
         const picked = await openDesktopInsertFileDialog();
         if (picked) {
+          pendingInsertCursorRef.current = null;
           stageInsertFileBytes(picked.bytes, picked.name, cursor);
         }
         return;
@@ -1154,15 +1155,18 @@ export function App() {
 
       const webPicked = await pickWebInsertFile();
       if (webPicked.status === 'picked') {
+        pendingInsertCursorRef.current = null;
         stageInsertFileBytes(webPicked.bytes, webPicked.name, cursor);
         return;
       }
       if (webPicked.status === 'cancelled') {
+        pendingInsertCursorRef.current = null;
         return;
       }
 
       insertFileInputRef.current?.click();
     } catch (err) {
+      pendingInsertCursorRef.current = null;
       announce(`插入檔案失敗：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       isFileDialogOpenRef.current = false;
@@ -1179,11 +1183,16 @@ export function App() {
     async (e: ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       e.target.value = '';
-      if (!file) return;
+      if (!file) {
+        pendingInsertCursorRef.current = null;
+        return;
+      }
+      const cursor = pendingInsertCursorRef.current ?? captureCursorInsertContext();
+      pendingInsertCursorRef.current = null;
       const bytes = new Uint8Array(await file.arrayBuffer());
-      stageInsertFileBytes(bytes, file.name, pendingInsertCursorRef.current);
+      stageInsertFileBytes(bytes, file.name, cursor);
     },
-    [stageInsertFileBytes],
+    [captureCursorInsertContext, stageInsertFileBytes],
   );
 
   const handleConfirmInsertFile = useCallback(
@@ -3207,20 +3216,24 @@ export function App() {
         />
       )}
 
-      {activeDialog === 'insertFile' && pendingInsertFile && (
-        <InsertFileModal
-          filename={pendingInsertFile.filename}
-          summary={pendingInsertFile.summary}
-          cursorLocationLabel={computeCursorInsertPlan(doc, pendingInsertFile.cursor).label}
-          isTargetDocEmpty={isDocumentSingleEmptyParagraph(doc)}
-          willEnableMathExamMode={pendingInsertFile.enableMathExamMode && !mathExamMode}
-          onConfirm={handleConfirmInsertFile}
-          onClose={() => {
-            setPendingInsertFile(null);
-            setActiveDialog(null);
-          }}
-        />
-      )}
+      {activeDialog === 'insertFile' && pendingInsertFile && (() => {
+        const cursorPlan = computeCursorInsertPlan(doc, pendingInsertFile.cursor);
+        return (
+          <InsertFileModal
+            filename={pendingInsertFile.filename}
+            summary={pendingInsertFile.summary}
+            cursorLocationLabel={cursorPlan.label}
+            cursorInsertIndex={cursorPlan.insertIndex}
+            isTargetDocEmpty={isDocumentSingleEmptyParagraph(doc)}
+            willEnableMathExamMode={pendingInsertFile.enableMathExamMode && !mathExamMode}
+            onConfirm={handleConfirmInsertFile}
+            onClose={() => {
+              setPendingInsertFile(null);
+              setActiveDialog(null);
+            }}
+          />
+        );
+      })()}
 
       {activeDialog === 'exportBraille' && (
         <ExportBrailleModal

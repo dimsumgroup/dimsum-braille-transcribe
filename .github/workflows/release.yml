@@ -150,7 +150,12 @@ jobs:
           IS_PRERELEASE: ${{ steps.release_meta.outputs.is_prerelease }}
         run: |
           set -euo pipefail
-          RELEASE_ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG_NAME}" --jq '.id' 2>/dev/null || true)"
+          RELEASE_ID=""
+          if FOUND_ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG_NAME}" --jq '.id // empty' 2>/dev/null)"; then
+            if [[ "$FOUND_ID" =~ ^[0-9]+$ ]]; then
+              RELEASE_ID="$FOUND_ID"
+            fi
+          fi
           if [ -z "$RELEASE_ID" ]; then
             BODY_FILE="$(mktemp)"
             cat <<EOF > "$BODY_FILE"
@@ -161,7 +166,6 @@ jobs:
           - **Windows**：下載 \`.msi\` 安裝檔（統一安裝於 \`Program Files\`，桌面捷徑為 \`Dimsum Braille Transcribe - 點心點譯工具\`，支援原生選單列 \`Alt+F / E / T / O / V / H\`）
           - **macOS（Apple Silicon & Intel 通用版）**：下載 \`.dmg\` 映像檔
           - **線上網頁免安裝版（PWA）**：https://transcribe.dimsumbrl.work
-          - **線上網頁測試版（Beta PWA）**：https://beta.transcribe.dimsumbrl.work
           - **Dimsum Group 官方網站**：https://www.dimsumbrl.work/
 
           > 程式內按 \`F1\` 或由「說明(H)」選單即可隨時離線查閱完整使用者說明文件與關於／版權資訊；桌面版主程式、點心粵語字庫與官方 liblouis 英文點字表皆可於「字表與程式更新中心」獨立選擇更新。
@@ -175,8 +179,13 @@ jobs:
               --notes-file "$BODY_FILE" \
               "${PRERELEASE_FLAG[@]}"
             rm -f "$BODY_FILE"
-            RELEASE_ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG_NAME}" --jq '.id')"
+            RELEASE_ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG_NAME}" --jq '.id // empty')"
           fi
+          if ! [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::Failed to resolve numeric GitHub Release ID for ${TAG_NAME} (got: ${RELEASE_ID:-<empty>})"
+            exit 1
+          fi
+          echo "Prepared GitHub Release ID: ${RELEASE_ID}"
           echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
 
   build-desktop:

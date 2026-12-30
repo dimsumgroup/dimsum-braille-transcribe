@@ -30,9 +30,6 @@
         "mimeType": "text/plain",
         "role": "Editor"
       }
-    ],
-    "macOS": {
-      "bundleVersion": "0.1.99.5"
-    }
+    ]
   }
 }

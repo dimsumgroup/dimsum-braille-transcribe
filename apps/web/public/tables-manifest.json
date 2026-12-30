@@ -1,26 +1,34 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-14T06:34:13Z",
+  "generatedAt": "2026-12-30T14:19:40Z",
   "cantonese": {
     "id": "dimsum-cantonese-braille",
     "name": "點心粵語點字字庫",
-    "version": "7.0.1",
-    "sourceVersion": "7.0",
-    "notes": "2026-11-21 新增粵語用字，新增香港地名，新增常用字，刪除錯字",
-    "entryCount": 235171,
+    "version": "8.0.1",
+    "sourceVersion": "8.0",
+    "notes": "2026-12-30 新增粵語用字，新增香港地名，新增常用字，刪除錯字",
+    "entryCount": 235267,
     "uniqueSingleChars": 23612,
-    "uniqueMultiCharWords": 210588,
+    "uniqueMultiCharWords": 210680,
     "url": "tables/dimsum_dict.tsv.gz",
-    "sizeBytes": 1899474,
-    "sha256": "a863dbd0a94628ded5d6c107ac09985dd8b0a7d7f4f9c473d5f99db937e50fad",
+    "sizeBytes": 1900605,
+    "sha256": "b78a206608c5bc21ca3eb75bbbd213abc86d51dc6c7cecc7c4e6c8c3cee576bf",
     "history": [
+      {
+        "version": "8.0.1",
+        "url": "tables/archive/dimsum_dict-8.0.1.tsv.gz",
+        "sizeBytes": 1900605,
+        "sha256": "b78a206608c5bc21ca3eb75bbbd213abc86d51dc6c7cecc7c4e6c8c3cee576bf",
+        "notes": "2026-12-30 新增粵語用字，新增香港地名，新增常用字，刪除錯字",
+        "releasedAt": "2026-12-30T14:19:39Z"
+      },
       {
         "version": "7.0.1",
         "url": "tables/archive/dimsum_dict-7.0.1.tsv.gz",
         "sizeBytes": 1899474,
         "sha256": "a863dbd0a94628ded5d6c107ac09985dd8b0a7d7f4f9c473d5f99db937e50fad",
-        "notes": "2026-11-21 新增粵語用字，新增香港地名，新增常用字，刪除錯字",
-        "releasedAt": "2026-12-14T04:26:09Z"
+        "notes": "2026-11-21 歷史版本（點心粵語點字庫 v7.0.1；新增粵語用字、香港地名、常用字與刪除錯字）",
+        "releasedAt": "2026-11-21T00:00:00Z"
       },
       {
         "version": "7.0-20261019",

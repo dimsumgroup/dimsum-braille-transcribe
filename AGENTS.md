@@ -7,7 +7,7 @@ Read this file together with [`docs/HANDOFF.md`](./docs/HANDOFF.md) before modif
 - **Developer / Team:** **Dimsum Group**
 - **Official Team Website:** `https://www.dimsumbrl.work/` — ALWAYS label neutrally as **「Dimsum Group 官方網站」** (same team behind Dimsum Braille IME).
 - **Live Web PWA:** `https://transcribe.dimsumbrl.work` (hosted on Cloudflare Workers static assets; Worker name: `dimsum-braille-transcribe`).
-- **Beta Web PWA:** `https://beta.transcribe.dimsumbrl.work` (hosted on separate Cloudflare Worker `dimsum-braille-transcribe-beta`, deployed from `feat/ueb-math` via `cf deploy dist --mode beta` and [`.github/workflows/deploy-beta-web.yml`](./.github/workflows/deploy-beta-web.yml)).
+- **Beta Web PWA (`beta.transcribe.dimsumbrl.work`):** Hosted on separate Cloudflare Worker `dimsum-braille-transcribe-beta`. Between beta cycles it runs [`infra/beta-redirect/worker.js`](./infra/beta-redirect/worker.js) (`302 Found` with `Cache-Control: no-store` + self-unregistering `/sw.js`) to route returning beta visitors smoothly to `https://transcribe.dimsumbrl.work` without permanent 301 browser caching; reopen via manual `workflow_dispatch` on [`.github/workflows/deploy-beta-web.yml`](./.github/workflows/deploy-beta-web.yml).
 - **Legacy Domain Redirect:** `https://translate.dimsumbrl.work` permanently redirects (`301`) to `https://transcribe.dimsumbrl.work` via [`infra/translate-redirect/worker.js`](./infra/translate-redirect/worker.js) (Cloudflare Worker `dimsum-braille-translator`), which also serves a self-unregistering `/sw.js`.
 - **GitHub Repository:** `https://github.com/dimsumgroup/dimsum-braille-transcribe`
 

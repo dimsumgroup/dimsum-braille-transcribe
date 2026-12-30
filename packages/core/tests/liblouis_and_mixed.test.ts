@@ -165,9 +165,10 @@ describe('Liblouis v3.40.0 WASM & Mixed Cantonese/English Translator', () => {
       return path.join(ASSETS_DIR, 'archive', 'english', path.basename(url));
     };
 
-    // 1. Verify all Cantonese history entries (latest + older snapshots)
-    expect(manifest.cantonese.history?.length ?? 0).toBeGreaterThanOrEqual(3);
+    // 1. Verify all Cantonese history entries (latest v8.0.1 + archived v7.0.1 & older snapshots)
+    expect(manifest.cantonese.history?.length ?? 0).toBeGreaterThanOrEqual(4);
     const cantoGlassByVersion = new Map<string, string>();
+    const cantoSleepByVersion = new Map<string, string>();
     for (const item of manifest.cantonese.history ?? []) {
       const bytes = new Uint8Array(
         fs.readFileSync(resolveArchiveFile('cantonese', item.url, item.version)),
@@ -178,11 +179,17 @@ describe('Liblouis v3.40.0 WASM & Mixed Cantonese/English Translator', () => {
       const glassBrl = translateCantoneseSegment('玻璃', histDict)
         .map((p) => p.braille)
         .join('');
+      const sleepBrl = translateCantoneseSegment('瞓覺', histDict)
+        .map((p) => p.braille)
+        .join('');
       expect(glassBrl.length).toBeGreaterThan(0);
+      expect(sleepBrl.length).toBeGreaterThan(0);
       cantoGlassByVersion.set(item.version, glassBrl);
+      cantoSleepByVersion.set(item.version, sleepBrl);
     }
-    // Real verifiable difference between v7.0.1 and v7.0-20261019
+    // Real verifiable differences across historical Cantonese dictionary versions
     expect(cantoGlassByVersion.get('7.0.1')).not.toBe(cantoGlassByVersion.get('7.0-20261019'));
+    expect(cantoSleepByVersion.get('8.0.1')).not.toBe(cantoSleepByVersion.get('7.0.1'));
 
     // 2. Verify all official liblouis English history entries mount & translate cleanly on liblouis.wasm
     expect(manifest.english.history?.length ?? 0).toBeGreaterThanOrEqual(3);

@@ -1,8 +1,8 @@
 name: Deploy Beta Web PWA to beta.transcribe.dimsumbrl.work
 
+# Manual-only while beta.transcribe.dimsumbrl.work is temporarily redirected (302) to production.
+# Trigger manually via workflow_dispatch when reopening a future beta testing cycle.
 on:
-  push:
-    branches: [feat/ueb-math]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,6 @@ concurrency:
 jobs:
   deploy-cloudflare-beta:
     name: Build & Deploy Beta to beta.transcribe.dimsumbrl.work
-    if: github.ref == 'refs/heads/feat/ueb-math'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

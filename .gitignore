@@ -26,3 +26,6 @@ apps/web/public/tables/archive/
 *.exe
 *.dmg
 *.AppImage
+
+__pycache__/
+*.pyc
